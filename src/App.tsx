@@ -13,6 +13,8 @@ import {
   Check,
   CircleHelp,
   Expand,
+  Eye,
+  EyeOff,
   FolderHeart,
   Heart,
   House,
@@ -20,6 +22,11 @@ import {
   Maximize2,
   Minus,
   Monitor,
+  Pencil,
+  Pin,
+  Play,
+  Plus,
+  Trash2,
   Search,
   Settings2,
   Square,
@@ -30,15 +37,27 @@ import { Home } from "./components/Home";
 import { SettingsView } from "./components/SettingsView";
 import { Browse } from "./components/Browse";
 import {
+  blankGame,
+  CollectionEditor,
+  EditorDialog,
+  GameEditor,
+} from "./components/LibraryEditor";
+import {
+  changeLibrary,
   demo,
   desktop,
   loadLibrary,
+  onLibraryChange,
+  pickPath,
   persist,
+  readGameFile,
+  transferLibrary,
+  tryLaunch,
   warmArt,
   windowHandle,
   withDeadline,
 } from "./lib/platform";
-import type { Game, Settings } from "./lib/platform";
+import type { Collection, Game, GameInput, Settings } from "./lib/platform";
 
 const pages = [
   ["home", "Главная", House],
@@ -69,12 +88,39 @@ export function App() {
     null,
   );
   const [badHero, setBadHero] = useState("");
+  const [editor, setEditor] = useState<{ id?: string; game: GameInput } | null>(
+    null,
+  );
+  const [collectionEditor, setCollectionEditor] = useState<{
+    collection: Collection | null;
+  } | null>(null);
+  const [confirm, setConfirm] = useState<{
+    title: string;
+    message: string;
+    run: () => Promise<void>;
+  } | null>(null);
+  const [feedback, setFeedback] = useState("");
+  const [launching, setLaunching] = useState<string | null>(null);
+  const canManage = desktop && !offline && ready;
   const slot = useRef<HTMLSpanElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const modal = useRef<HTMLDialogElement>(null);
   const systemReduced = useReducedMotion();
+  const pinned = new Set(data.library.pinned);
+  const hidden = new Set(data.library.hidden);
+  const homeGames = data.games
+    .filter((g) => !hidden.has(g.id))
+    .sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)));
+  const visibleGames = page === "home" ? homeGames : data.games;
   const game =
-    data.games.find((g) => g.id === data.selectedId) ?? data.games[0];
+    visibleGames.find((g) => g.id === data.selectedId) ??
+    visibleGames[0] ??
+    demo().games[0];
+  const active = new Set(
+    data.library.sessions
+      .filter((s) => s.status === "active")
+      .map((s) => s.gameId),
+  );
   const settings = data.settings;
   const reduced = Boolean(systemReduced || settings.reducedMotion);
   const smooth = !reduced && settings.transitions;
@@ -90,7 +136,6 @@ export function App() {
     async function initialize() {
       try {
         const state = await withDeadline(loadLibrary(), 7000);
-        if (!state.games.length) throw new Error("Библиотека пуста");
         if (!active) return;
         setData(state);
         const initial =
@@ -101,7 +146,11 @@ export function App() {
         )
           playStartup();
         await withDeadline(
-          warmArt([initial.hero, ...state.games.map((g) => g.cover)]),
+          warmArt(
+            initial
+              ? [initial.hero, ...state.games.slice(0, 12).map((g) => g.cover)]
+              : [],
+          ),
           2200,
         ).catch(() => {});
       } catch (e) {
@@ -121,12 +170,100 @@ export function App() {
       active = false;
     };
   }, []);
+  const refreshActivity = useCallback(async () => {
+    try {
+      const updated = await loadLibrary();
+      setData((previous) => ({
+        ...previous,
+        library: {
+          ...previous.library,
+          sessions: updated.library.sessions,
+          sessionCount: updated.library.sessionCount,
+          totalSeconds: updated.library.totalSeconds,
+          totals: updated.library.totals,
+        },
+      }));
+    } catch (e) {
+      setError(String(e));
+    }
+  }, []);
+  useEffect(() => {
+    if (!canManage) return;
+    const stop = onLibraryChange(() => void refreshActivity());
+    return () => {
+      void stop.then((fn) => fn()).catch(() => {});
+    };
+  }, [canManage, refreshActivity]);
+  useEffect(() => {
+    if (!canManage || !windowHandle) return;
+    let disposed = false;
+    const stop = windowHandle.onDragDropEvent(({ payload }) => {
+      if (!disposed && payload.type === "drop") {
+        const path = payload.paths.find((p) => /\.(exe|lnk|url)$/i.test(p));
+        if (!path) {
+          setError("Перетащите файл EXE, LNK или URL.");
+          return;
+        }
+        void readGameFile(path)
+          .then((game) => {
+            if (!disposed) {
+              setPage("library");
+              setOverlay(null);
+              setEditor({ game });
+            }
+          })
+          .catch((e) => setError(String(e)));
+      }
+    });
+    void stop.catch((e) => setError(String(e)));
+    return () => {
+      disposed = true;
+      void stop.then((fn) => fn()).catch(() => {});
+    };
+  }, [canManage]);
   useEffect(() => {
     if (overlay && !modal.current?.open) modal.current?.showModal();
     if (!overlay && modal.current?.open) modal.current?.close();
   }, [overlay]);
   const warn = (e: unknown) =>
     setError("Не удалось сохранить изменение. " + String(e));
+  async function launch(g: Game) {
+    if (!canManage || !data.library.entries[g.id]) {
+      setOverlay("details");
+      return;
+    }
+    if (launching || active.has(g.id)) return;
+    setLaunching(g.id);
+    try {
+      const tracked = await tryLaunch(g.id);
+      setOverlay(null);
+      setFeedback(
+        tracked
+          ? "Игра запущена. Идёт поиск игрового процесса."
+          : "Ссылка отправлена магазину. Для учёта времени укажите EXE игры.",
+      );
+      await refreshActivity();
+    } catch (e) {
+      setError("Не удалось запустить игру. " + String(e));
+    } finally {
+      setLaunching(null);
+    }
+  }
+  async function pickGame() {
+    const path = await pickPath("game");
+    return path ? readGameFile(path) : null;
+  }
+  async function transfer(restore: boolean) {
+    const updated = await transferLibrary(restore);
+    if (updated) {
+      if (restore) setData(updated);
+      setFeedback(
+        restore
+          ? "Библиотека восстановлена из копии."
+          : "Копия библиотеки сохранена.",
+      );
+    }
+  }
   function save(edit: Parameters<typeof persist>[0]) {
     if (!offline) void persist(edit).catch(warn);
   }
@@ -162,11 +299,15 @@ export function App() {
     setMenu({
       id: g.id,
       x: Math.max(6, Math.min(e.clientX, innerWidth - 248)),
-      y: Math.max(6, Math.min(e.clientY, innerHeight - 150)),
+      y: Math.max(
+        6,
+        Math.min(e.clientY, innerHeight - (canManage ? 280 : 150)),
+      ),
     });
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (editor || collectionEditor || confirm) return;
       if (boot) {
         if (ready && ["Escape", "Enter", " "].includes(e.key)) {
           e.preventDefault();
@@ -196,15 +337,17 @@ export function App() {
       )
         return;
       const delta = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
-      if (delta) {
+      if (delta && homeGames.length) {
         e.preventDefault();
-        const i = data.games.indexOf(game);
-        select(
-          data.games[(i + delta + data.games.length) % data.games.length].id,
-        );
+        const i = homeGames.indexOf(game);
+        select(homeGames[(i + delta + homeGames.length) % homeGames.length].id);
       }
-      if (e.key === "Enter" && !(e.target as HTMLElement)?.closest("button"))
-        setOverlay("details");
+      if (
+        e.key === "Enter" &&
+        homeGames.length &&
+        !(e.target as HTMLElement)?.closest("button")
+      )
+        void launch(game);
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -236,7 +379,7 @@ export function App() {
     >
       <div className="backdrop" aria-hidden="true">
         <AnimatePresence initial={false}>
-          {page === "home" && badHero !== game.hero && (
+          {page === "home" && homeGames.length > 0 && badHero !== game.hero && (
             <motion.img
               key={game.hero}
               src={game.hero}
@@ -324,17 +467,30 @@ export function App() {
         )}
       </header>
       {page === "home" ? (
-        <Home
-          games={data.games}
-          game={game}
-          widgets={settings.showWidgets}
-          smooth={smooth}
-          select={select}
-          menu={context}
-          panorama={() => setOverlay("art")}
-          details={() => setOverlay("details")}
-          favorites={() => navigate("collections")}
-        />
+        homeGames.length ? (
+          <Home
+            games={homeGames}
+            game={game}
+            widgets={settings.showWidgets}
+            smooth={smooth}
+            select={select}
+            menu={context}
+            panorama={() => setOverlay("art")}
+            details={(target) => void launch(target)}
+            playable={Boolean(data.library.entries[game.id] && canManage)}
+            playing={active.has(game.id) || launching === game.id}
+            seconds={data.library.totals[game.id]?.seconds ?? 0}
+            count={data.library.totals[game.id]?.count ?? 0}
+            favorites={() => navigate("collections")}
+          />
+        ) : (
+          <section className="page">
+            <h1>Библиотека пуста</h1>
+            <button className="primary" onClick={() => navigate("library")}>
+              <Plus /> Открыть библиотеку
+            </button>
+          </section>
+        )
       ) : page === "settings" ? (
         <SettingsView
           settings={settings}
@@ -344,7 +500,34 @@ export function App() {
             setBoot(true);
             if (settings.startupSound) playStartup();
           }}
-        />
+        >
+          {canManage && (
+            <div className="settings-panel backup-panel">
+              <h2>Резервная копия библиотеки</h2>
+              <div className="backup-tools">
+                <button
+                  className="secondary"
+                  onClick={() => void transfer(false).catch(warn)}
+                >
+                  Экспортировать копию
+                </button>
+                <button
+                  className="secondary"
+                  onClick={() =>
+                    setConfirm({
+                      title: "Восстановить библиотеку?",
+                      message:
+                        "Импорт копии заменит список игр, коллекции, статистику и настройки.",
+                      run: () => transfer(true),
+                    })
+                  }
+                >
+                  Импортировать копию
+                </button>
+              </div>
+            </div>
+          )}
+        </SettingsView>
       ) : (
         <Browse
           section={page}
@@ -354,9 +537,30 @@ export function App() {
           setFavoritesOnly={setOnlyFav}
           open={(g) => {
             select(g.id);
-            navigate("home");
+            if (hidden.has(g.id)) {
+              setOverlay("details");
+            } else navigate("home");
           }}
+          actions={context}
           favorite={favorite}
+          library={data.library}
+          smooth={smooth}
+          manage={canManage}
+          add={() => setEditor({ game: blankGame })}
+          editCollection={(collection) => setCollectionEditor({ collection })}
+          removeCollection={(collection) =>
+            setConfirm({
+              title: "Удалить коллекцию?",
+              message: collection.name + " будет удалена из списка коллекций.",
+              run: async () =>
+                setData(
+                  await changeLibrary({
+                    type: "removeCollection",
+                    id: collection.id,
+                  }),
+                ),
+            })
+          }
         />
       )}
       {menu && currentMenu && (
@@ -387,6 +591,80 @@ export function App() {
             >
               <BookOpen /> Об игре и запуске
             </button>
+            {canManage && data.library.entries[currentMenu.id] && (
+              <button
+                onClick={() => {
+                  setMenu(null);
+                  setEditor({
+                    id: currentMenu.id,
+                    game: data.library.entries[currentMenu.id],
+                  });
+                }}
+              >
+                <Pencil /> Редактировать
+              </button>
+            )}
+            {canManage && (
+              <button
+                onClick={() => {
+                  setMenu(null);
+                  void changeLibrary({
+                    type: "gameFlags",
+                    id: currentMenu.id,
+                    pinned: !pinned.has(currentMenu.id),
+                    hidden: hidden.has(currentMenu.id),
+                  })
+                    .then(setData)
+                    .catch(warn);
+                }}
+              >
+                <Pin />
+                {pinned.has(currentMenu.id) ? "Открепить" : "Закрепить"}
+              </button>
+            )}
+            {canManage && (
+              <button
+                onClick={() => {
+                  setMenu(null);
+                  void changeLibrary({
+                    type: "gameFlags",
+                    id: currentMenu.id,
+                    pinned: pinned.has(currentMenu.id),
+                    hidden: !hidden.has(currentMenu.id),
+                  })
+                    .then(setData)
+                    .catch(warn);
+                }}
+              >
+                {hidden.has(currentMenu.id) ? <Eye /> : <EyeOff />}
+                {hidden.has(currentMenu.id)
+                  ? "Снова показать"
+                  : "Скрыть из библиотеки"}
+              </button>
+            )}
+            {canManage && (
+              <button
+                disabled={active.has(currentMenu.id)}
+                onClick={() => {
+                  setMenu(null);
+                  setConfirm({
+                    title: "Убрать игру из библиотеки?",
+                    message:
+                      currentMenu.title +
+                      " и её статистика будут удалены из Lumora. Файлы игры останутся на диске.",
+                    run: async () =>
+                      setData(
+                        await changeLibrary({
+                          type: "removeGame",
+                          id: currentMenu.id,
+                        }),
+                      ),
+                  });
+                }}
+              >
+                <Trash2 /> Удалить запись
+              </button>
+            )}
           </div>
         </>
       )}
@@ -416,11 +694,24 @@ export function App() {
             ) : (
               <>
                 <p className="eyebrow">
-                  <Monitor /> Демо-игра
+                  <Monitor />{" "}
+                  {data.library.entries[game.id]
+                    ? "Игровая библиотека"
+                    : "Демо-игра"}
                 </p>
                 <h2>{game.title}</h2>
                 <p>{game.description}</p>
-                <p>У этой демонстрационной игры нет исполняемого файла.</p>
+                {data.library.entries[game.id] ? (
+                  <button
+                    className="primary"
+                    disabled={active.has(game.id) || launching === game.id}
+                    onClick={() => void launch(game)}
+                  >
+                    <Play /> Играть
+                  </button>
+                ) : (
+                  <p>У этой демонстрационной игры нет исполняемого файла.</p>
+                )}
                 <button className="secondary" onClick={() => setOverlay("art")}>
                   <Expand /> Посмотреть панораму
                 </button>
@@ -429,6 +720,71 @@ export function App() {
           </>
         )}
       </dialog>
+      {editor && (
+        <GameEditor
+          key={editor.id ?? editor.game.target}
+          initial={editor.game}
+          editing={Boolean(editor.id)}
+          close={() => setEditor(null)}
+          load={pickGame}
+          save={async (game) => {
+            setData(
+              await changeLibrary({ type: "saveGame", id: editor.id, game }),
+            );
+            setEditor(null);
+            navigate("library");
+          }}
+        />
+      )}
+      {collectionEditor && (
+        <CollectionEditor
+          collection={collectionEditor.collection}
+          games={data.games}
+          close={() => setCollectionEditor(null)}
+          save={async (name, gameIds) => {
+            setData(
+              await changeLibrary({
+                type: "saveCollection",
+                id: collectionEditor.collection?.id,
+                name,
+                gameIds,
+              }),
+            );
+            setCollectionEditor(null);
+          }}
+        />
+      )}
+      {confirm && (
+        <EditorDialog name={confirm.title} close={() => setConfirm(null)}>
+          <p>{confirm.message}</p>
+          <div className="confirm-actions">
+            <button className="secondary" onClick={() => setConfirm(null)}>
+              Отмена
+            </button>
+            <button
+              className="primary"
+              onClick={() => {
+                setConfirm(null);
+                void confirm.run().catch(warn);
+              }}
+            >
+              Подтвердить
+            </button>
+          </div>
+        </EditorDialog>
+      )}
+      {feedback && !error && (
+        <div className="notice" role="status">
+          <Check />
+          <span>{feedback}</span>
+          <button
+            onClick={() => setFeedback("")}
+            aria-label="Закрыть сообщение"
+          >
+            <X />
+          </button>
+        </div>
+      )}
       {error && (
         <div className="notice" role="alert">
           <CircleHelp />

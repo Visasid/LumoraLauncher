@@ -2,7 +2,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 
-type Result<T> = std::result::Result<T, String>;
+pub(crate) type Result<T> = std::result::Result<T, String>;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -71,12 +71,13 @@ impl Settings {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Bootstrap {
     pub games: Vec<Game>,
     pub settings: Settings,
     pub selected_id: String,
+    pub library: crate::library::Library,
 }
 
 pub struct Database {
@@ -89,7 +90,7 @@ impl Database {
         Self::initialize(connection)
     }
 
-    fn initialize(mut connection: Connection) -> Result<Self> {
+    pub(crate) fn initialize(mut connection: Connection) -> Result<Self> {
         connection
             .busy_timeout(Duration::from_secs(5))
             .map_err(|e| e.to_string())?;
@@ -99,7 +100,7 @@ impl Database {
         let version: i64 = connection
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(|e| e.to_string())?;
-        if version > 1 {
+        if version > 2 {
             return Err("База создана более новой версией Lumora. Обновите приложение.".into());
         }
         if version < 1 {
@@ -115,6 +116,13 @@ impl Database {
                     params![game.id, game.title, game.description, serde_json::to_string(&game).map_err(|e| e.to_string())?])
                     .map_err(|e| e.to_string())?;
             }
+            transaction.commit().map_err(|e| e.to_string())?;
+        }
+        if version < 2 {
+            let transaction = connection.transaction().map_err(|e| e.to_string())?;
+            transaction
+                .execute_batch(include_str!("../migrations/002_library.sql"))
+                .map_err(|e| e.to_string())?;
             transaction.commit().map_err(|e| e.to_string())?;
         }
         Ok(Self { connection })
@@ -146,6 +154,7 @@ impl Database {
             games,
             settings,
             selected_id,
+            library: self.library()?,
         })
     }
 
@@ -228,7 +237,7 @@ mod tests {
             .connection
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
     }
     #[test]
     fn selection_favorites_and_settings_survive_reopen() {

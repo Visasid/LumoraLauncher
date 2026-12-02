@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import catalog from "./demo-library.json";
 
@@ -18,7 +19,82 @@ export interface Snapshot {
   games: Game[];
   settings: Settings;
   selectedId: string;
+  library: Library;
 }
+export interface GameInput {
+  title: string;
+  description: string;
+  genre: string;
+  kind: "exe" | "uri";
+  target: string;
+  arguments: string[];
+  directory: string;
+  trackingPath: string;
+}
+export interface Collection {
+  id: string;
+  name: string;
+  gameIds: string[];
+}
+export interface Session {
+  id: number;
+  gameId: string;
+  startedAt: string;
+  endedAt: string | null;
+  seconds: number;
+  status: "active" | "completed" | "interrupted" | "adjusted";
+}
+export interface Library {
+  entries: Record<string, GameInput>;
+  collections: Collection[];
+  sessions: Session[];
+  totalSeconds: number;
+  sessionCount: number;
+  totals: Record<
+    string,
+    { seconds: number; count: number; lastPlayed: string }
+  >;
+  hidden: string[];
+  pinned: string[];
+}
+type Change =
+  | { type: "gameFlags"; id: string; pinned: boolean; hidden: boolean }
+  | { type: "saveGame"; id?: string; game: GameInput }
+  | { type: "removeGame"; id: string }
+  | { type: "saveCollection"; id?: string; name: string; gameIds: string[] }
+  | { type: "removeCollection"; id: string };
+export async function changeLibrary(change: Change) {
+  await writes;
+  return invoke<Snapshot>("change_library", { change });
+}
+export const tryLaunch = (id: string) => invoke<boolean>("launch_game", { id });
+export const pickPath = (kind: "game" | "exe" | "directory") =>
+  invoke<string | null>("pick_library_path", { kind });
+export const readGameFile = (path: string) =>
+  invoke<GameInput>("read_game_file", { path });
+export async function transferLibrary(restore: boolean) {
+  await writes;
+  return invoke<Snapshot | null>("transfer_library", { restore });
+}
+export const onLibraryChange = (callback: () => void) =>
+  listen("library-changed", callback);
+export const emptyLibrary = (): Library => ({
+  entries: {},
+  collections: [],
+  sessions: [],
+  totalSeconds: 0,
+  sessionCount: 0,
+  totals: {},
+  hidden: [],
+  pinned: [],
+});
+export function playTime(value: number) {
+  if (value < 60) return `${value} с`;
+  if (value < 3600) return `${Math.floor(value / 60)} мин`;
+  return `${Math.floor(value / 3600)} ч ${Math.floor((value % 3600) / 60)} мин`;
+}
+export const appDate = (date: string) =>
+  new Date(date.replace(" ", "T") + "Z").toLocaleString("ru-RU");
 export const defaults: Settings = {
   startup: "full",
   reducedMotion: false,
@@ -36,6 +112,7 @@ export const demo = (): Snapshot => ({
   games: structuredClone(catalog),
   settings: { ...defaults },
   selectedId: catalog[0].id,
+  library: emptyLibrary(),
 });
 
 function preview(): Snapshot {

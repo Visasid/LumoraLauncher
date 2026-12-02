@@ -1,13 +1,17 @@
 mod db;
+mod library;
+mod library_commands;
+mod process;
 
 use db::{Bootstrap, Database, Settings};
 use std::sync::{Arc, Mutex};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[derive(Clone)]
 struct AppState {
     database: Arc<Mutex<Option<Database>>>,
     directory: std::path::PathBuf,
+    monitor: Arc<Mutex<process::Monitor>>,
 }
 
 async fn with_database<T: Send + 'static>(
@@ -21,7 +25,13 @@ async fn with_database<T: Send + 'static>(
             .map_err(|_| "Хранилище временно недоступно.".to_string())?;
         if guard.is_none() {
             std::fs::create_dir_all(&state.directory).map_err(|e| e.to_string())?;
-            *guard = Some(Database::open(&state.directory.join("lumora.sqlite3"))?);
+            let db = Database::open(&state.directory.join("lumora.sqlite3"))?;
+            state
+                .monitor
+                .lock()
+                .map_err(|e| e.to_string())?
+                .poll(&db, true)?;
+            *guard = Some(db);
         }
         let db = guard.as_ref().ok_or("Не удалось открыть библиотеку.")?;
         operation(db)
@@ -61,11 +71,37 @@ async fn save_settings(
 }
 
 pub fn run() {
+    #[cfg(windows)]
+    let _instance = match process::Instance::acquire() {
+        Ok(Some(instance)) => instance,
+        Ok(None) => return,
+        Err(e) => {
+            eprintln!("Lumora could not start: {e}");
+            return;
+        }
+    };
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            app.manage(AppState {
+            let state = AppState {
                 database: Arc::new(Mutex::new(None)),
                 directory: app.path().app_data_dir()?,
+                monitor: Arc::new(Mutex::new(
+                    process::Monitor::new().map_err(std::io::Error::other)?,
+                )),
+            };
+            app.manage(state.clone());
+            let app_handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let changed = (|| {
+                    let database = state.database.lock().ok()?;
+                    let db = database.as_ref()?;
+                    state.monitor.lock().ok()?.poll(db, false).ok()
+                })();
+                if changed == Some(true) {
+                    let _ = app_handle.emit("library-changed", ());
+                }
             });
             Ok(())
         })
@@ -73,7 +109,12 @@ pub fn run() {
             bootstrap,
             select_game,
             set_favorite,
-            save_settings
+            save_settings,
+            library_commands::change_library,
+            library_commands::launch_game,
+            library_commands::read_game_file,
+            library_commands::pick_library_path,
+            library_commands::transfer_library
         ])
         .run(tauri::generate_context!())
         .expect("Lumora could not initialize the desktop runtime");

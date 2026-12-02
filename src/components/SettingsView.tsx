@@ -19,10 +19,12 @@ export function SettingsView({
   settings,
   change,
   replay,
+  children,
 }: {
   settings: Settings;
   change: (settings: Settings) => void;
   replay: () => void;
+  children?: React.ReactNode;
 }) {
   return (
     <section className="page">
@@ -81,6 +83,7 @@ export function SettingsView({
           <Volume2 /> Предпросмотр запуска
         </button>
       </div>
+      {children}
     </section>
   );
 }

@@ -14,6 +14,7 @@ import {
   Play,
 } from "lucide-react";
 import type { Game } from "../lib/platform";
+import { playTime } from "../lib/platform";
 
 export interface HomeProps {
   games: Game[];
@@ -22,7 +23,11 @@ export interface HomeProps {
   smooth: boolean;
   select: (id: string) => void;
   panorama: () => void;
-  details: () => void;
+  details: (game: Game) => void;
+  playable: boolean;
+  playing: boolean;
+  seconds: number;
+  count: number;
   menu: (game: Game, event: MouseEvent) => void;
   favorites: () => void;
 }
@@ -34,6 +39,10 @@ export function Home({
   select,
   panorama,
   details,
+  playable,
+  playing,
+  seconds,
+  count,
   menu,
   favorites,
 }: HomeProps) {
@@ -42,13 +51,11 @@ export function Home({
   const favoriteCount = games.filter((g) => g.favorite).length;
   useEffect(() => {
     const node = strip.current;
-    node
-      ?.querySelector('[aria-pressed="true"]')
-      ?.scrollIntoView({
-        block: "nearest",
-        inline: "nearest",
-        behavior: smooth ? "smooth" : "instant",
-      });
+    node?.querySelector('[aria-pressed="true"]')?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: smooth ? "smooth" : "instant",
+    });
   }, [game.id, smooth]);
   useEffect(() => {
     const node = strip.current;
@@ -84,12 +91,12 @@ export function Home({
               className="tile"
               aria-pressed={g.id === game.id}
               onClick={() => select(g.id)}
-              onDoubleClick={details}
+              onDoubleClick={() => details(g)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
                   select(g.id);
-                  details();
+                  details(g);
                 }
               }}
               onContextMenu={(e) => menu(g, e)}
@@ -121,11 +128,12 @@ export function Home({
         <p className="hero-desc">{game.description}</p>
         <div className="hero-actions">
           <button
-            className="primary demo-play"
-            disabled
-            title="У демо-игры нет исполняемого файла"
+            className={"primary " + (!playable ? "demo-play" : "")}
+            disabled={!playable || playing}
+            title={playable ? undefined : "У демо-игры нет исполняемого файла"}
+            onClick={() => details(game)}
           >
-            <Play fill="currentColor" /> Играть
+            <Play fill="currentColor" /> {playing ? "В игре" : "Играть"}
           </button>
           <button
             className="secondary"
@@ -144,10 +152,11 @@ export function Home({
         </div>
         <div className="meta">
           <span>
-            <Monitor /> Демо · запуск недоступен
+            <Monitor />{" "}
+            {playable ? "Добавлена пользователем" : "Демо · запуск недоступен"}
           </span>
           <span>
-            <Play /> Нет запусков
+            <Play /> {count ? "Запусков: " + count : "Нет запусков"}
           </span>
         </div>
       </section>
@@ -177,10 +186,12 @@ export function Home({
             </span>
             <span className="widget-body">
               <span>
-                <strong>
-                  0 <em>ч</em>
-                </strong>
-                <small>Игровых сессий пока нет</small>
+                <strong>{playTime(seconds)}</strong>
+                <small>
+                  {count
+                    ? "Игровых сессий: " + count
+                    : "Игровых сессий пока нет"}
+                </small>
               </span>
               <Layers3 className="quiet-icon" />
             </span>

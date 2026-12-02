@@ -22,7 +22,12 @@ const child = spawn(resolve("src-tauri/target/release/lumora.exe"), [], {
   },
 });
 const exited = once(child, "exit");
-let page, browser, initial;
+let page, browser, initial, fixtureId, fixtureCollection;
+const token = Date.now().toString(36);
+const testTitle = "Проверка Lumora " + token;
+const collectionName = "Тестовая коллекция " + token;
+const snapshot = () =>
+  page.evaluate(() => window.__TAURI_INTERNALS__.invoke("bootstrap"));
 async function restore() {
   if (!page || page.isClosed() || !initial) return;
   await page.evaluate(async ({ selectedId, gameId, favorite }) => {
@@ -48,7 +53,7 @@ try {
     (await context.waitForEvent("page", { timeout: 5000 }));
   await page.waitForURL(/tauri\.localhost/, { timeout: 10000 });
   await expect(page.locator(".boot")).toHaveCount(0);
-  await expect(page.locator(".tile")).toHaveCount(8);
+  await expect(page.locator(".tile").first()).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Закрыть Lumora" }),
   ).toBeVisible();
@@ -62,15 +67,23 @@ try {
       HTMLMediaElement.prototype.play = function () {
         const result = play.call(this);
         if (this.src.endsWith("/sound/startup.wav")) {
-          result.then(() => { window.lumoraChimeResult = "playing"; },
-            error => { window.lumoraChimeResult = error.name; });
+          result.then(
+            () => {
+              window.lumoraChimeResult = "playing";
+            },
+            (error) => {
+              window.lumoraChimeResult = error.name;
+            },
+          );
         }
         return result;
       };
     });
     await page.evaluate(() => sessionStorage.removeItem("lumora.boot"));
     await page.reload();
-    await expect.poll(() => page.evaluate(() => window.lumoraChimeResult)).toBe("playing");
+    await expect
+      .poll(() => page.evaluate(() => window.lumoraChimeResult))
+      .toBe("playing");
     await expect(page.locator(".boot")).toHaveCount(0);
   }
   const next = state.games.find((g) => g.id !== state.selectedId);
@@ -110,11 +123,120 @@ try {
   await page.waitForTimeout(550);
   await mkdir("docs/screenshots", { recursive: true });
   await page.screenshot({ path: "docs/screenshots/windows.png" });
+  await page.getByRole("button", { name: "Библиотека", exact: true }).click();
+  await expect(page.locator(".library-grid article").last()).toHaveCSS(
+    "opacity",
+    "1",
+  );
+  await page.screenshot({
+    path: "docs/screenshots/windows-library.png",
+    animations: "disabled",
+  });
+  await page
+    .getByRole("button", { name: "Добавить игру", exact: true })
+    .click();
+  let editor = page.getByRole("dialog", { name: "Добавить игру" });
+  await editor.getByLabel("Название", { exact: true }).fill(testTitle);
+  await editor.getByLabel("Жанр").fill("Проверка процессов");
+  await editor
+    .getByLabel("Исполняемый файл")
+    .fill(join(process.env.SystemRoot, "System32", "PING.EXE"));
+  await editor.getByLabel("Аргументы запуска").fill("-n\n5\n127.0.0.1");
+  await editor.getByRole("button", { name: "Сохранить игру" }).click();
+  const poster = page.locator(".poster").filter({ hasText: testTitle });
+  await expect(poster).toBeVisible();
+  fixtureId = (await snapshot()).games.find((g) => g.title === testTitle).id;
+  await poster.click();
+  await page.getByRole("button", { name: "Играть", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "В игре", exact: true }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Статистика", exact: true }).click();
+  const session = page
+    .locator(".session-row")
+    .filter({ hasText: testTitle })
+    .first();
+  await expect(session).toContainText("Завершена", { timeout: 16000 });
+  expect(
+    (await snapshot()).library.totals[fixtureId].seconds,
+  ).toBeGreaterThanOrEqual(2);
+  await page.getByRole("button", { name: "Коллекции", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Новая коллекция", exact: true })
+    .click();
+  editor = page.getByRole("dialog", { name: "Новая коллекция" });
+  await editor.getByLabel("Название коллекции").fill(collectionName);
+  await editor.getByRole("checkbox", { name: testTitle }).check();
+  await editor.getByRole("button", { name: "Сохранить коллекцию" }).click();
+  const select = page.getByLabel("Коллекция", { exact: true });
+  await expect(
+    select.locator("option").filter({ hasText: collectionName }),
+  ).toHaveCount(1);
+  fixtureCollection = (await snapshot()).library.collections.find(
+    (c) => c.name === collectionName,
+  ).id;
+  await select.selectOption(fixtureCollection);
+  await expect(poster).toBeVisible();
+  await poster.click({ button: "right" });
+  await page
+    .getByRole("button", { name: "Редактировать", exact: true })
+    .click();
+  editor = page.getByRole("dialog", { name: "Редактировать игру" });
+  await editor
+    .getByLabel("Название", { exact: true })
+    .fill(testTitle + " — обновлена");
+  await editor.getByRole("button", { name: "Сохранить игру" }).click();
+  await expect(poster).toContainText("обновлена");
+  await poster.click({ button: "right" });
+  await page.getByRole("button", { name: "Закрепить", exact: true }).click();
+  await expect
+    .poll(async () => (await snapshot()).library.pinned)
+    .toContain(fixtureId);
+  await poster.click({ button: "right" });
+  await page
+    .getByRole("button", { name: "Скрыть из библиотеки", exact: true })
+    .click();
+  await expect(poster).toHaveCount(0);
+  await page.getByLabel("Показывать").selectOption("hidden");
+  await expect(poster).toBeVisible();
+  await poster.click({ button: "right" });
+  await page
+    .getByRole("button", { name: "Удалить запись", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Подтвердить", exact: true }).click();
+  await expect(poster).toHaveCount(0);
+  expect((await snapshot()).library.entries[fixtureId]).toBeUndefined();
   console.log(
-    "PASS: production WebView2 window, eight games, native SQLite selection/favorite, reload, restore, screenshot",
+    "PASS: production WebView2, add/edit/pin/hide/delete game, real EXE launch, session duration, collection, SQLite, screenshots",
   );
 } finally {
   try {
+    if (page && !page.isClosed()) {
+      const current = await snapshot().catch(() => null);
+      const game =
+        fixtureId ??
+        current?.games.find((g) => g.title.startsWith(testTitle))?.id;
+      const collection =
+        fixtureCollection ??
+        current?.library.collections.find((c) => c.name === collectionName)?.id;
+      if (collection || game)
+        await page
+          .evaluate(
+            async ({ game, collection }) => {
+              const ipc = window.__TAURI_INTERNALS__.invoke;
+              if (collection)
+                await ipc("change_library", {
+                  change: { type: "removeCollection", id: collection },
+                }).catch(() => {});
+              if (game)
+                await ipc("change_library", {
+                  change: { type: "removeGame", id: game },
+                }).catch(() => {});
+            },
+            { game, collection },
+          )
+          .catch(() => {});
+    }
     await restore();
   } finally {
     if (page && !page.isClosed())

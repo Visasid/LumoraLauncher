@@ -14,7 +14,7 @@
       "label": "main", "title": "Lumora", "width": 1440, "height": 900,
       "minWidth": 960, "minHeight": 640, "decorations": false,
       "visible": true, "backgroundColor": "#0b0b13", "center": true,
-      "dragDropEnabled": false
+      "dragDropEnabled": true
     }],
     "security": {
       "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost; font-src 'self'; media-src 'self' asset: http://asset.localhost; object-src 'none'; frame-src 'none'"

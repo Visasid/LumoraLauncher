@@ -93,9 +93,14 @@ test("startup arrives at the header; capture desktop and library", async ({
     const distances: number[] = [];
     Object.assign(window, { lumoraTravelSamples: distances });
     function sample() {
-      const star = document.querySelector(".travelling-star")?.getBoundingClientRect();
-      const target = document.querySelector(".logo-slot")?.getBoundingClientRect();
-      if (star && target) distances.push(Math.hypot(star.x - target.x, star.y - target.y));
+      const star = document
+        .querySelector(".travelling-star")
+        ?.getBoundingClientRect();
+      const target = document
+        .querySelector(".logo-slot")
+        ?.getBoundingClientRect();
+      if (star && target)
+        distances.push(Math.hypot(star.x - target.x, star.y - target.y));
       if (star || distances.length === 0) requestAnimationFrame(sample);
     }
     requestAnimationFrame(sample);
@@ -104,9 +109,13 @@ test("startup arrives at the header; capture desktop and library", async ({
   await expect(page.locator(".travelling-star")).toBeVisible();
   await expect(page.locator(".boot")).toHaveCount(0);
   await expect(page.locator(".logo-slot img")).toBeVisible();
-  const distances = await page.evaluate(() => (window as Window & {lumoraTravelSamples:number[]}).lumoraTravelSamples);
+  const distances = await page.evaluate(
+    () =>
+      (window as Window & { lumoraTravelSamples: number[] })
+        .lumoraTravelSamples,
+  );
   expect(distances[0]).toBeGreaterThan(400);
-  expect(distances.some(d => d > 100 && d < 350)).toBe(true);
+  expect(distances.some((d) => d > 100 && d < 350)).toBe(true);
   expect(Math.min(...distances)).toBeLessThan(15);
   await expect(page.locator(".backdrop img")).toHaveJSProperty(
     "complete",
@@ -120,5 +129,108 @@ test("startup arrives at the header; capture desktop and library", async ({
     .evaluateAll((nodes) =>
       Promise.all(nodes.map((n) => (n as HTMLImageElement).decode())),
     );
+  await expect(page.locator(".library-grid article").last()).toHaveCSS(
+    "opacity",
+    "1",
+  );
   await page.screenshot({ path: shots + "/library.png" });
+});
+
+test("library animates cards and respects reduced motion", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".boot")).toHaveCount(0);
+  await page.evaluate(() => {
+    const samples: number[] = [];
+    Object.assign(window, { libraryOpacity: samples });
+    const started = performance.now();
+    function sample() {
+      const card = document.querySelector(".library-grid article:last-child");
+      if (card) samples.push(Number(getComputedStyle(card).opacity));
+      if (performance.now() - started < 1000) requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+  });
+  await page.getByRole("button", { name: "Библиотека", exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as Window & { libraryOpacity: number[] }).libraryOpacity.some(
+          (v) => v > 0 && v < 1,
+        ),
+      ),
+    )
+    .toBe(true);
+  await page.getByLabel("Вид", { exact: true }).selectOption("list");
+  await expect(page.locator(".grid-list .poster")).toHaveCount(8);
+  await page.getByLabel("Сортировка", { exact: true }).selectOption("title");
+  await expect(page.locator(".poster").first()).toContainText("CyberGame");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", { name: "Главная", exact: true }).click();
+  await page.getByRole("button", { name: "Библиотека", exact: true }).click();
+  await expect(page.locator(".library-grid article").last()).toHaveCSS(
+    "opacity",
+    "1",
+  );
+});
+
+test("large library keeps only visible cards mounted", async ({ page }) => {
+  await page.addInitScript(() => {
+    const games = Array.from({ length: 1200 }, (_, i) => ({
+      id: String(i),
+      title: "Игра " + i,
+      subtitle: "",
+      description: "",
+      genre: "Тест",
+      year: "",
+      accent: "#c4b5fd",
+      hero: "/art/local-game.svg",
+      cover: "/art/local-game.svg",
+      favorite: false,
+      wordmark: "local",
+      chapter: "",
+    }));
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: "main" } },
+        transformCallback: () => 1,
+        invoke: async (command: string) =>
+          command === "bootstrap"
+            ? {
+                games,
+                selectedId: "0",
+                settings: {
+                  startup: "off",
+                  reducedMotion: false,
+                  transitions: true,
+                  adaptiveColors: true,
+                  glass: true,
+                  showWidgets: true,
+                  startupSound: false,
+                  uiScale: 100,
+                },
+                library: {
+                  entries: {},
+                  collections: [],
+                  sessions: [],
+                  totalSeconds: 0,
+                  sessionCount: 0,
+                  totals: {},
+                  pinned: [],
+                  hidden: [],
+                },
+              }
+            : 1,
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Библиотека", exact: true }).click();
+  await expect(page.locator(".poster").first()).toContainText("Игра 0");
+  expect(await page.locator(".poster").count()).toBeLessThan(90);
+  await page.locator(".page").evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  await expect(page.locator(".poster").last()).toContainText("Игра 1199");
+  expect(await page.locator(".poster").count()).toBeLessThan(90);
 });
