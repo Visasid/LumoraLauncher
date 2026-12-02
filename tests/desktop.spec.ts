@@ -1,6 +1,21 @@
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 const shots = "docs/screenshots";
+test("quality presets update only visual settings and persist across reload", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await page.getByRole("button", { name: "Минимальный", exact: true }).click();
+  await expect(page.getByLabel("Живые фоны игр")).not.toBeChecked();
+  await expect(page.getByLabel("Размытие панелей")).not.toBeChecked();
+  await expect(page.getByLabel("Звук запуска")).toBeChecked();
+  await expect(page.getByRole("slider", { name: "Интенсивность параллакса" })).toHaveValue("0");
+  await page.reload();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Минимальный" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Максимальный", exact: true }).click();
+  await expect(page.getByRole("slider", { name: "Интенсивность параллакса" })).toHaveValue("50");
+  await expect(page.getByLabel("Живые фоны игр")).toBeChecked();
+});
 test("parallax follows the pointer and respects the saved intensity and reduced motion", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".boot")).toHaveCount(0);
@@ -411,6 +426,16 @@ test("artwork studio disambiguates SteamGridDB matches and saves without exposin
   await page.getByRole("button", { name: "Действия с игрой" }).click();
   await page.getByRole("button", { name: "Оформление", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Оформление игры" });
+  const visual = editor.getByText("Оформление главного экрана", { exact: true });
+  await visual.click();
+  const preview = editor.getByRole("figure", { name: "Предпросмотр оформления" });
+  await expect(preview).toBeVisible();
+  await editor.getByRole("slider", { name: "Масштаб фона" }).press("End");
+  await expect(preview.locator(".backdrop-media")).toHaveAttribute("style", /scale\(1\.5/);
+  await editor.getByRole("checkbox", { name: "Логотип по центру блока" }).check();
+  await expect(preview).toHaveAttribute("data-centered", "true");
+  await visual.click();
+  await expect(preview).toHaveCount(0);
   await editor.getByLabel("Поиск игры в SteamGridDB").fill("Half-Life 2");
   await expect(
     editor.getByRole("button", { name: /Half-Life: Source/ }),

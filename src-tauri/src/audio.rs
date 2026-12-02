@@ -75,6 +75,7 @@ impl Playlist {
 pub struct Settings {
     pub music_enabled: bool,
     pub music_volume: u8,
+    pub normalize_volume: bool,
     pub ui_enabled: bool,
     pub ui_volume: u8,
     pub startup_volume: u8,
@@ -87,6 +88,7 @@ impl Default for Settings {
         Self {
             music_enabled: true,
             music_volume: 30,
+            normalize_volume: true,
             ui_enabled: true,
             ui_volume: 22,
             startup_volume: 42,
@@ -135,6 +137,7 @@ pub struct AudioStatus {
     pub track: Option<String>,
     pub playing: bool,
     pub position_ms: u64,
+    pub music_gain: f32,
     pub startup_count: u64,
     pub error: Option<String>,
 }

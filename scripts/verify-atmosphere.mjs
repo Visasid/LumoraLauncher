@@ -21,12 +21,21 @@ const marker = Date.now().toString(36);
 const fixtureTitle = "Атмосфера " + marker;
 const musicFiles = [];
 const artworkFiles = [];
+const videoFiles = [];
 let app, exited;
-let browser, page, db, configRow, initialId, initialSettings, game, videoFile, changedConfig, minimized;
+let browser, page, db, configRow, initialId, initialSettings, game, changedConfig, minimized;
 let windowHandle;
 const invoke = (command, args) => page.evaluate(({ command, args }) =>
   window.__TAURI_INTERNALS__.invoke(command, args), { command, args });
 const nativeWindow = promisify(execFile);
+const profilePerformance = process.argv.includes("--profile");
+
+async function measure(label) {
+  if (!profilePerformance) return;
+  const { stdout } = await nativeWindow("powershell.exe", ["-NoProfile", "-NonInteractive", "-File",
+    resolve("scripts/measure-lumora.ps1"), "-AppProcess", String(app.pid)], { windowsHide: true });
+  console.log(label + "\t" + JSON.stringify(JSON.parse(stdout)));
+}
 
 async function open() {
   const socket = createServer();
@@ -81,14 +90,14 @@ async function windowMode(mode) {
   windowHandle = handle;
 }
 
-async function wav(title, frequency) {
+async function wav(title, frequency, amplitude) {
   const file = randomUUID().replaceAll("-", "") + ".wav";
   const root = join(dataRoot, "music");
   await mkdir(root, { recursive: true });
   const path = join(root, file);
   musicFiles.push(path);
   const rate = 24000;
-  const count = rate * 30;
+  const count = rate * 60;
   const buffer = Buffer.alloc(44 + count * 2);
   buffer.write("RIFF");
   buffer.writeUInt32LE(buffer.length - 8, 4);
@@ -102,19 +111,22 @@ async function wav(title, frequency) {
   buffer.writeUInt16LE(16, 34);
   buffer.write("data", 36);
   buffer.writeUInt32LE(count * 2, 40);
-  for (let i = 0; i < count; i++) buffer.writeInt16LE(Math.sin(i * frequency * Math.PI * 2 / rate) * 420, 44 + i * 2);
+  for (let i = 0; i < count; i++) buffer.writeInt16LE(Math.sin(i * frequency * Math.PI * 2 / rate) * amplitude, 44 + i * 2);
   await writeFile(path, buffer, { flag: "wx" });
   return { file, title, start: 2 };
 }
 
-async function webm() {
-  const bytes = await page.evaluate(async () => {
+async function video(extension) {
+  const bytes = await page.evaluate(async extension => {
+    const formats = extension === "mp4" ? ["video/mp4;codecs=avc1.42001e", "video/mp4"] : ["video/webm;codecs=vp8"];
+    const mimeType = formats.find(format => MediaRecorder.isTypeSupported(format));
+    if (!mimeType) return null;
     const canvas = document.createElement("canvas");
     canvas.width = 128;
     canvas.height = 72;
     const context = canvas.getContext("2d");
     const stream = canvas.captureStream(12);
-    const recorder = new MediaRecorder(stream, { mimeType: "video/webm;codecs=vp8" });
+    const recorder = new MediaRecorder(stream, { mimeType });
     const chunks = [];
     const ready = new Promise(resolve => { recorder.onstop = resolve; });
     recorder.ondataavailable = event => chunks.push(event.data);
@@ -134,13 +146,15 @@ async function webm() {
     await ready;
     for (const track of stream.getTracks()) track.stop();
     return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));
-  });
+  }, extension);
+  if (!bytes) return null;
   const root = join(dataRoot, "backgrounds");
   expect(bytes.length).toBeGreaterThan(512);
   await mkdir(root, { recursive: true });
-  const name = randomUUID().replaceAll("-", "") + ".webm";
-  videoFile = join(root, name);
-  await writeFile(videoFile, Buffer.from(bytes), { flag: "wx" });
+  const name = randomUUID().replaceAll("-", "") + "." + extension;
+  const path = join(root, name);
+  videoFiles.push(path);
+  await writeFile(path, Buffer.from(bytes), { flag: "wx" });
   return name;
 }
 
@@ -176,10 +190,10 @@ try {
   db = new DatabaseSync(join(dataRoot, "lumora.sqlite3"), { timeout: 5000 });
   configRow = db.prepare("SELECT value FROM settings WHERE key = 'soundscape'").get();
   const config = await invoke("audio_config");
-  const global = await wav("Общая тема " + marker, 440);
-  const local = await wav("Тема игры " + marker, 523);
+  const global = await wav("Общая тема " + marker, 440, 26000);
+  const local = await wav("Тема игры " + marker, 523, 650);
   await invoke("audio_save", { value: {
-    settings: { ...config.settings, musicEnabled: true, musicVolume: 8, uiEnabled: false,
+    settings: { ...config.settings, musicEnabled: true, musicVolume: 2, normalizeVolume: true, uiEnabled: false,
       startupVolume: 0, fadeMs: 300, pauseMinimized: true, rememberPosition: true },
     playlist: { tracks: [global], order: "sequence", repeat: true, volume: 100 },
   } });
@@ -193,7 +207,8 @@ try {
   const appearance = await invoke("appearance_save", { id: game, options: { liveBackground: true, zoom: 110 } });
   await art("hero", "#e78f2d");
   await art("wide", "#2176e6");
-  appearance.video = await webm();
+  appearance.video = await video("webm");
+  expect(appearance.video).toBeTruthy();
   db.prepare("UPDATE game_appearance SET overrides = ? WHERE game_id = ?").run(JSON.stringify(appearance), game);
 
   await page.reload();
@@ -205,13 +220,17 @@ try {
   expect(await content.evaluate(video => video.muted && !video.paused)).toBe(true);
   const status = () => invoke("audio_status");
   await expect.poll(async () => (await status()).track).toBe(local.title);
+  await expect.poll(async () => (await status()).musicGain).toBeGreaterThan(1.5);
+  await measure("webm");
   await expect.poll(async () => (await status()).positionMs).toBeGreaterThan(3000);
   const localPosition = (await status()).positionMs;
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
   await expect(content).toHaveCount(0);
   await expect.poll(async () => (await status()).track).toBe(global.title);
+  await expect.poll(async () => (await status()).musicGain).toBeLessThan(0.65);
   const music = page.getByRole("region", { name: "Музыка и звуки" });
   await expect(music).toContainText(global.title);
+  await measure("settings");
   await page.getByRole("button", { name: "Главная", exact: true }).click();
   await expect(content).toHaveClass(/live-backdrop-visible/);
   await expect.poll(async () => (await status()).track).toBe(local.title);
@@ -222,6 +241,7 @@ try {
   await expect.poll(() => invoke("plugin:window|is_minimized", { label: "main" })).toBe(true);
   await expect(content).toHaveCount(0);
   await expect.poll(async () => (await status()).playing).toBe(false);
+  await measure("minimized");
   const pausedAt = (await status()).positionMs;
   await windowMode(9);
   minimized = false;
@@ -239,7 +259,32 @@ try {
   await open();
   await expect.poll(async () => (await status()).track).toBe(local.title);
   await expect.poll(async () => (await status()).positionMs).toBeGreaterThanOrEqual(beforeRestart);
-  console.log("Windows WebView2 and Rodio: banner accent, WebM, playlist switching, minimize/restore and a fresh process restoring the WAV position verified.");
+  const mp4 = await video("mp4");
+  if (mp4) {
+    appearance.video = mp4;
+    db.prepare("UPDATE game_appearance SET overrides = ? WHERE game_id = ?").run(JSON.stringify(appearance), game);
+    await page.addInitScript(() => {
+      window.lumoraMediaErrors = [];
+      document.addEventListener("error", event => {
+        if (event.target instanceof HTMLVideoElement && event.target.error) {
+          window.lumoraMediaErrors.push({ code: event.target.error.code, message: event.target.error.message });
+        }
+      }, true);
+    });
+    await page.reload();
+    const mp4Backdrop = page.locator("video.live-backdrop");
+    try {
+      await expect(mp4Backdrop).toHaveClass(/live-backdrop-visible/, { timeout: 12000 });
+    } catch (error) {
+      const failure = await page.evaluate(() => window.lumoraMediaErrors);
+      throw new Error("MP4 playback failure: " + JSON.stringify(failure), { cause: error });
+    }
+    expect(await mp4Backdrop.evaluate(item => item.muted && !item.paused && item.src.endsWith(".mp4"))).toBe(true);
+    console.log("MP4: decoded and rendered as a muted live background in WebView2.");
+  } else {
+    console.log("MP4: this WebView2 environment could not create the test fixture.");
+  }
+  console.log("Windows WebView2 and Rodio: banner accent, WebM, gain adjustment, playlist switching, minimize/restore and WAV position across restart verified.");
 } finally {
   if (page && !page.isClosed() && app.exitCode === null) {
     if (minimized) await windowMode(9).catch(() => {});
@@ -257,7 +302,6 @@ try {
     if (originalPositions) await writeFile(positionsPath, originalPositions);
     else await rm(positionsPath, { force: true });
   }
-  if (videoFile) await rm(videoFile, { force: true });
-  for (const path of [...musicFiles, ...artworkFiles]) await rm(path, { force: true });
+  for (const path of [...videoFiles, ...musicFiles, ...artworkFiles]) await rm(path, { force: true });
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
 }

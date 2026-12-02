@@ -9,10 +9,11 @@ test.beforeEach(async ({ page }) => {
       toastSeconds: 5, toastPosition: "bottomRight", sound: false, volume: 0,
       minimumRarity: 0, muteWhenPlaying: false, systemWhenHidden: false, retryOffline: true };
     let music = {
-      settings: { musicEnabled: true, musicVolume: 30, uiEnabled: true, uiVolume: 22,
+      settings: { musicEnabled: true, musicVolume: 30, normalizeVolume: true, uiEnabled: true, uiVolume: 22,
         startupVolume: 42, fadeMs: 1000, pauseMinimized: true, rememberPosition: true },
       playlist: { tracks: [], order: "sequence", repeat: true, volume: 100 },
     };
+    let musicPaused = false;
     const game = { id: "local", title: "Испытание", subtitle: "", description: "", genre: "Приключения",
       year: "", accent: "#c4b5fd", hero: "/art/rpg.webp", cover: "/art/rpg-cover.webp", favorite: false, wordmark: "local", chapter: "" };
     const other = { ...game, id: "other", title: "Финал" };
@@ -29,9 +30,9 @@ test.beforeEach(async ({ page }) => {
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: "main" } }, transformCallback: () => 1,
         convertFileSrc: (path: string) => path,
-        invoke: async (command: string, args?: { value?: unknown; game?: string; id?: number }) => {
+        invoke: async (command: string, args?: { value?: unknown; game?: string; id?: number; running?: boolean }) => {
           if (command === "bootstrap") return { games: [game, other], selectedId: game.id, settings, artwork: {},
-            library: { entries: {}, collections: [], sessions: [], totalSeconds: 0, sessionCount: 0, totals: {}, pinned: [], hidden: [] } };
+            library: { entries: { local: { kind: "uri" } }, collections: [], sessions: [], totalSeconds: 0, sessionCount: 0, totals: {}, pinned: [], hidden: [] } };
           if (command === "achievement_overview") return { preferences, summaries: { local: summary, other: done } };
           if (command === "achievement_detail") return { binding, summary, entries,
             sync: { schemaAt: null, rarityAt: null, progressAt: null, attemptAt: null, error: null } };
@@ -48,6 +49,9 @@ test.beforeEach(async ({ page }) => {
           if (command === "audio_config") return structuredClone(music);
           if (command === "audio_save" && args?.value) { music = args.value as typeof music; return; }
           if (command === "audio_status") return { track: null, playing: false, error: null };
+          if (command === "audio_scene") { musicPaused = Boolean(args?.running); return; }
+          if (command === "test_music_paused") return musicPaused;
+          if (command === "launch_game") return false;
           if (command === "audio_pick") return {
             tracks: [{ file: "a".repeat(32) + ".wav", title: "Тестовая композиция", start: 0 }],
             failures: [],
@@ -65,6 +69,17 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test("music pauses for an untracked store action until the launcher regains focus", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Играть", exact: true }).click();
+  await expect(page.getByText(/Ссылка отправлена магазину/)).toBeVisible();
+  const paused = () => page.evaluate(() => window.__TAURI_INTERNALS__.invoke("test_music_paused"));
+  await expect.poll(paused).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(paused).toBe(false);
+});
+
 test("music settings save a local playlist and separate sound levels", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
@@ -72,12 +87,13 @@ test("music settings save a local playlist and separate sound levels", async ({ 
   await panel.getByRole("button", { name: "Добавить MP3, WAV, OGG или FLAC" }).click();
   await panel.getByRole("spinbutton", { name: "Начало, с — Тестовая композиция" }).fill("12");
   await panel.getByRole("combobox", { name: "Порядок воспроизведения" }).selectOption("shuffle");
+  await panel.getByRole("checkbox", { name: "Выравнивать громкость треков" }).uncheck();
   await panel.getByRole("slider", { name: "Громкость интерфейса" }).press("Home");
   await panel.getByRole("button", { name: "Сохранить настройки звука" }).click();
   await expect(panel.getByRole("status")).toHaveText("Настройки звука сохранены.");
   const saved = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("audio_config"));
   expect(saved).toMatchObject({
-    settings: { musicVolume: 30, uiVolume: 0, startupVolume: 42 },
+    settings: { musicVolume: 30, normalizeVolume: false, uiVolume: 0, startupVolume: 42 },
     playlist: { order: "shuffle", tracks: [{ title: "Тестовая композиция", start: 12 }] },
   });
 });

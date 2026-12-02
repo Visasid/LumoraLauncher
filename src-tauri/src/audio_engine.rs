@@ -1,6 +1,7 @@
 use crate::{
     audio::{AudioStatus, Cue, Order, Playlist, Settings, Track},
     db::Result,
+    loudness::Loudness,
     music_positions::Positions,
 };
 use rodio::{buffer::SamplesBuffer, Decoder, OutputStream, OutputStreamBuilder, Sink};
@@ -42,6 +43,7 @@ struct Deck {
     index: usize,
     gain: f32,
     volume: f32,
+    adjustment: f32,
     start: Duration,
 }
 
@@ -57,6 +59,7 @@ struct Engine {
     cursor: usize,
     stopped: bool,
     positions: Positions,
+    loudness: Loudness,
     error: Option<String>,
     startup_count: u64,
 }
@@ -116,6 +119,7 @@ impl Runtime {
 
 impl Engine {
     fn new(root: PathBuf, positions: PathBuf) -> Self {
+        let loudness = Loudness::new(root.clone());
         Self {
             root,
             stream: None,
@@ -128,6 +132,7 @@ impl Engine {
             cursor: 0,
             stopped: false,
             positions: Positions::new(positions),
+            loudness,
             error: None,
             startup_count: 0,
         }
@@ -199,6 +204,7 @@ impl Engine {
                     track,
                     playing,
                     position_ms,
+                    music_gain: self.current.as_ref().map_or(1.0, |deck| deck.adjustment),
                     startup_count: self.startup_count,
                     error: self.error.clone(),
                 };
@@ -302,7 +308,14 @@ impl Engine {
         }
         if let Some(deck) = &mut self.current {
             if volume > 0.0 {
-                deck.volume = volume;
+                let correction = scene
+                    .filter(|scene| scene.settings.normalize_volume)
+                    .and_then(|scene| scene.playlist.tracks.get(deck.index))
+                    .map_or(1.0, |track| self.loudness.gain(&track.file));
+                let adjustment_step = delta.as_secs_f32() * 4.0;
+                deck.adjustment +=
+                    (correction - deck.adjustment).clamp(-adjustment_step, adjustment_step);
+                deck.volume = (volume * deck.adjustment).min(1.0);
                 deck.gain = fade_gain(deck.gain, 1.0);
                 deck.sink.play();
             } else {
@@ -360,6 +373,7 @@ impl Engine {
             index,
             gain: 0.0,
             volume: 0.0,
+            adjustment: 1.0,
             start,
         });
         self.error = None;

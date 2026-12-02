@@ -39,7 +39,7 @@ import { Boot } from "./components/Boot";
 import { Home } from "./components/Home";
 import { GameBackdrop } from "./components/GameBackdrop";
 import { GameAppearanceSettings } from "./components/GameAppearanceSettings";
-import { usePalette } from "./lib/appearance";
+import { paletteKey, usePalette } from "./lib/appearance";
 import type { GameAppearance } from "./lib/appearance";
 import { audio } from "./lib/audio";
 import type { AudioConfig } from "./lib/audio";
@@ -127,6 +127,7 @@ export function App() {
   } | null>(null);
   const [feedback, setFeedback] = useState("");
   const [launching, setLaunching] = useState<string | null>(null);
+  const [externalLaunch, setExternalLaunch] = useState(false);
   const [artId, setArtId] = useState<string | null>(null);
   const [hasArtKey, setHasArtKey] = useState(false);
   const [sound, setSound] = useState<AudioConfig>();
@@ -181,7 +182,7 @@ export function App() {
   const smooth = !reduced && settings.transitions;
   const coverMotion = reduced ? "off" : settings.coverMotion;
   const audioGame = showHero ? game.id : null;
-  const runningGame = Boolean(launching || active.size);
+  const runningGame = Boolean(launching || active.size || externalLaunch);
   const loadAudio = useCallback(() => {
     void audio.config().then(value => {
       if (value?.settings && value?.playlist) setSound(value);
@@ -197,9 +198,29 @@ export function App() {
     }, !foreground || runningGame || boot ? 0 : 240);
     return () => window.clearTimeout(timer);
   }, [audioGame, appearance?.music, boot, canManage, foreground, runningGame, sound]);
-  const paletteSource = [media?.wide?.thumbnail, media?.hero?.thumbnail, media?.grid?.thumbnail]
-    .filter(Boolean).join("/");
-  const derivedAccent = usePalette(game.id, paletteSource,
+  useEffect(() => {
+    if (!externalLaunch) return;
+    let left = !document.hasFocus();
+    const leave = () => { left = true; };
+    const resume = () => { if (left) setExternalLaunch(false); };
+    const visibility = () => {
+      if (document.hidden) leave();
+      else if (document.hasFocus()) resume();
+    };
+    const timeout = window.setTimeout(() => {
+      if (!left && document.hasFocus()) setExternalLaunch(false);
+    }, 4000);
+    window.addEventListener("blur", leave);
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener("blur", leave);
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [externalLaunch]);
+  const derivedAccent = usePalette(game.id, paletteKey(media),
     canManage && foreground && showHero && settings.adaptiveColors && !options.accent);
   const accent = showHero
     ? options.accent ?? (settings.adaptiveColors ? derivedAccent ?? game.accent : "#c4b5fd")
@@ -422,6 +443,7 @@ export function App() {
     setLaunching(g.id);
     try {
       const tracked = await tryLaunch(g.id);
+      if (!tracked) setExternalLaunch(true);
       setOverlay(null);
       setFeedback(
         tracked
@@ -580,8 +602,8 @@ export function App() {
         active={showHero}
         smooth={smooth}
         foreground={foreground}
-        live={!reduced && (options.liveBackground ?? settings.liveBackgrounds)}
-        parallax={reduced ? 0 : options.parallax ?? settings.parallax}
+        live={!artId && !reduced && (options.liveBackground ?? settings.liveBackgrounds)}
+        parallax={artId || reduced ? 0 : options.parallax ?? settings.parallax}
         options={options}
       />
       <div className="scrim" />
@@ -992,9 +1014,12 @@ export function App() {
           update={changeArtwork}
           appearance={<>
             <GameAppearanceSettings
-              id={artworkGame.id}
+              game={artworkGame}
+              media={data.artwork[artworkGame.id]?.assets}
               value={data.appearance?.[artworkGame.id]}
-              defaultParallax={settings.parallax}
+              settings={settings}
+              foreground={foreground}
+              reduced={reduced}
               update={({ options, video }) => changeAppearance(artworkGame.id, { options, video })}
             />
             <Suspense fallback={null}>

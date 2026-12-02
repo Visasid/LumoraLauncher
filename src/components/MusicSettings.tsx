@@ -80,6 +80,7 @@ function Volume({ label, value, change }: { label: string; value: number; change
 
 const switches = [
   ["musicEnabled", "Фоновая музыка"],
+  ["normalizeVolume", "Выравнивать громкость треков"],
   ["uiEnabled", "Звуки интерфейса"],
   ["pauseMinimized", "Пауза музыки при сворачивании"],
   ["rememberPosition", "Продолжать с прежней позиции"],

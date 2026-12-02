@@ -12,6 +12,7 @@ mod credentials;
 mod db;
 mod library;
 mod library_commands;
+mod loudness;
 mod music_positions;
 mod process;
 mod steam_originals;

@@ -17,6 +17,12 @@ const switches: [SwitchKey, string][] = [
   ["reducedMotion", "Уменьшенное движение"],
   ["startupSound", "Звук запуска"],
 ];
+type QualitySettings = Pick<Settings, "glass" | "transitions" | "liveBackgrounds" | "coverMotion" | "parallax">;
+const profiles: { label: string; settings: QualitySettings }[] = [
+  { label: "Минимальный", settings: { glass: false, transitions: false, liveBackgrounds: false, coverMotion: "off", parallax: 0 } },
+  { label: "Сбалансированный", settings: { glass: true, transitions: true, liveBackgrounds: true, coverMotion: "selected", parallax: 25 } },
+  { label: "Максимальный", settings: { glass: true, transitions: true, liveBackgrounds: true, coverMotion: "visible", parallax: 50 } },
+];
 export function SettingsView({
   settings,
   change,
@@ -28,6 +34,9 @@ export function SettingsView({
   replay: () => void;
   children?: React.ReactNode;
 }) {
+  const currentProfile = profiles.find(profile =>
+    (Object.keys(profile.settings) as (keyof QualitySettings)[]).every(key => profile.settings[key] === settings[key]),
+  );
   return (
     <section className="page">
       <p className="eyebrow">
@@ -39,6 +48,17 @@ export function SettingsView({
           <h2>
             <Monitor /> Интерфейс
           </h2>
+          <div className="setting quality-setting">
+            <span>{currentProfile ? "Профиль качества" : "Профиль качества · свой"}</span>
+            <div className="segmented" role="group" aria-label="Профиль качества">
+              {profiles.map(profile => (
+                <button key={profile.label} aria-pressed={currentProfile === profile}
+                  onClick={() => change({ ...settings, ...profile.settings })}>
+                  {profile.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <label className="setting">
             <span>Масштаб интерфейса</span>
             <span className="inline">

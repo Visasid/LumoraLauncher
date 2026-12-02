@@ -1,7 +1,12 @@
 import { useState } from "react";
+import type { CSSProperties } from "react";
 import { Film, ImagePlus, RotateCcw, SlidersHorizontal } from "lucide-react";
-import { saveAppearance, selectBackgroundVideo } from "../lib/appearance";
+import { paletteKey, saveAppearance, selectBackgroundVideo, usePalette } from "../lib/appearance";
 import type { Appearance, GameAppearance } from "../lib/appearance";
+import type { GameArtwork } from "../lib/artwork";
+import { artUrl, videoUrl } from "../lib/artwork";
+import type { Game, Settings } from "../lib/platform";
+import { GameBackdrop } from "./GameBackdrop";
 
 const fields = [
   ["parallax", "Параллакс", 0, 100, 25, "%"],
@@ -12,16 +17,24 @@ const fields = [
   ["logoSize", "Размер логотипа", 60, 140, 100, "%"],
 ] as const;
 
-export function GameAppearanceSettings({ id, value, defaultParallax, update }: {
-  id: string;
+export function GameAppearanceSettings({ game, media, value, settings, foreground, reduced, update }: {
+  game: Game;
+  media?: GameArtwork["assets"];
   value?: GameAppearance;
-  defaultParallax: number;
+  settings: Settings;
+  foreground: boolean;
+  reduced: boolean;
   update: (value: GameAppearance) => void;
 }) {
   const [draft, setDraft] = useState<Appearance>(value?.options ?? {});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
+  const [open, setOpen] = useState(false);
+  const [failedLogo, setFailedLogo] = useState("");
+  const autoAccent = usePalette(game.id, paletteKey(media), open && settings.adaptiveColors && !draft.accent);
+  const previewAccent = draft.accent ?? (settings.adaptiveColors ? autoAccent ?? game.accent : "#c4b5fd");
+  const logo = artUrl(media?.logo?.file);
 
   async function run(action: () => Promise<GameAppearance | null>, message: string) {
     setPending(true);
@@ -40,11 +53,22 @@ export function GameAppearanceSettings({ id, value, defaultParallax, update }: {
     }
   }
 
-  return <details className="game-appearance-settings">
+  return <details className="game-appearance-settings" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><SlidersHorizontal size={16} /> Оформление главного экрана</summary>
+    {open && <figure className="appearance-preview" aria-label="Предпросмотр оформления"
+      data-centered={draft.centerLogo ?? false} style={{ "--accent": previewAccent } as CSSProperties}>
+      <GameBackdrop hero={artUrl(media?.hero?.file) ?? game.hero} fallback={game.hero}
+        animation={artUrl(media?.hero?.animation)} video={videoUrl(value?.video)}
+        active={open} smooth={false} foreground={foreground}
+        live={!reduced && (draft.liveBackground ?? settings.liveBackgrounds)}
+        parallax={reduced ? 0 : draft.parallax ?? settings.parallax} parallaxDistance={4} options={draft} />
+      <figcaption className="appearance-preview-title" style={{ scale: (draft.logoSize ?? 100) / 100 }}>
+        {logo && logo !== failedLogo ? <img src={logo} alt={game.title} onError={() => setFailedLogo(logo)} /> : game.title}
+      </figcaption>
+    </figure>}
     <form onSubmit={event => {
       event.preventDefault();
-      void run(() => saveAppearance(id, draft), "Оформление сохранено.");
+      void run(() => saveAppearance(game.id, draft), "Оформление сохранено.");
     }}>
       <label className="setting">
         <span>Акцентный цвет</span>
@@ -59,7 +83,7 @@ export function GameAppearanceSettings({ id, value, defaultParallax, update }: {
         <label className="setting" key={field}>
           <span>{label}</span>
           <span className="inline">
-            <input type="range" min={min} max={max} value={draft[field] ?? (field === "parallax" ? defaultParallax : initial)}
+            <input type="range" min={min} max={max} value={draft[field] ?? (field === "parallax" ? settings.parallax : initial)}
               onChange={event => setDraft({ ...draft, [field]: event.target.valueAsNumber })} />
             <span className="setting-value" aria-hidden="true">{draft[field] == null && field === "parallax" ? "Авто" : (draft[field] ?? initial) + unit}</span>
           </span>
@@ -85,11 +109,11 @@ export function GameAppearanceSettings({ id, value, defaultParallax, update }: {
     </form>
     <div className="art-actions">
       <button className="secondary" type="button" disabled={pending} onClick={() =>
-        void run(() => selectBackgroundVideo(id, false), "Видео выбрано.")}>
+        void run(() => selectBackgroundVideo(game.id, false), "Видео выбрано.")}>
         <Film /> {value?.video ? "Заменить видео" : "Выбрать видео MP4 или WebM"}
       </button>
       {value?.video && <button className="secondary" type="button" disabled={pending} onClick={() =>
-        void run(() => selectBackgroundVideo(id, true), "Видеофон отключён.")}>Убрать видео</button>}
+        void run(() => selectBackgroundVideo(game.id, true), "Видеофон отключён.")}>Убрать видео</button>}
       {!value?.video && <small><ImagePlus aria-hidden="true" /> Для анимированного фона выберите GIF или WebP во вкладке «Фон».</small>}
     </div>
     {status && <p className="art-status" role="status">{status}</p>}

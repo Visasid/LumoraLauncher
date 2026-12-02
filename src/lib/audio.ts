@@ -12,6 +12,7 @@ export interface Playlist {
 export interface AudioSettings {
   musicEnabled: boolean;
   musicVolume: number;
+  normalizeVolume: boolean;
   uiEnabled: boolean;
   uiVolume: number;
   startupVolume: number;

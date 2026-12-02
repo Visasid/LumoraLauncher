@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import type { Playlist } from "./audio";
+import type { GameArtwork } from "./artwork";
 
 export interface Appearance {
   accent?: string | null;
@@ -26,6 +27,11 @@ export const selectBackgroundVideo = (id: string, remove: boolean) =>
   invoke<GameAppearance | null>("appearance_video", { id, remove });
 
 const paletteCache = new Map<string, string | null>();
+export function paletteKey(media?: GameArtwork["assets"]) {
+  return [media?.wide?.thumbnail, media?.hero?.thumbnail, media?.grid?.thumbnail]
+    .filter(Boolean).join("/");
+}
+
 export function usePalette(id: string, source: string, enabled: boolean) {
   const [derived, setDerived] = useState<{ source: string; accent: string | null }>();
   useEffect(() => {
