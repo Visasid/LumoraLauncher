@@ -32,58 +32,60 @@ export function SettingsView({
         <SlidersHorizontal /> Персонализация
       </p>
       <h1>Настройки</h1>
-      <div className="settings-panel">
-        <h2>
-          <Monitor /> Интерфейс
-        </h2>
-        <label className="setting">
-          <span>Масштаб интерфейса</span>
-          <span className="inline">
-            <input
-              type="range"
-              min="85"
-              max="115"
-              step="5"
-              value={settings.uiScale}
-              onChange={(e) =>
-                change({ ...settings, uiScale: Number(e.target.value) })
-              }
-            />{" "}
-            {settings.uiScale}%
-          </span>
-        </label>
-        {switches.map(([key, label]) => (
-          <label className="setting" key={key}>
-            <span>{label}</span>
-            <input
-              className="switch"
-              type="checkbox"
-              checked={settings[key]}
-              onChange={(e) => change({ ...settings, [key]: e.target.checked })}
-            />
+      <div className="settings-panels">
+        <div className="settings-panel">
+          <h2>
+            <Monitor /> Интерфейс
+          </h2>
+          <label className="setting">
+            <span>Масштаб интерфейса</span>
+            <span className="inline">
+              <input
+                type="range"
+                min="85"
+                max="115"
+                step="5"
+                value={settings.uiScale}
+                onChange={(e) =>
+                  change({ ...settings, uiScale: Number(e.target.value) })
+                }
+              />
+              {settings.uiScale}%
+            </span>
           </label>
-        ))}
-        <div className="setting">
-          <span className="inline">
-            <Sparkles /> Анимация запуска
-          </span>
-          <div className="segmented">
-            {(["full", "fast", "off"] as const).map((mode, i) => (
-              <button
-                key={mode}
-                aria-pressed={settings.startup === mode}
-                onClick={() => change({ ...settings, startup: mode })}
-              >
-                {["Полная", "Быстрая", "Выкл."][i]}
-              </button>
-            ))}
+          {switches.map(([key, label]) => (
+            <label className="setting" key={key}>
+              <span>{label}</span>
+              <input
+                className="switch"
+                type="checkbox"
+                checked={settings[key]}
+                onChange={(e) => change({ ...settings, [key]: e.target.checked })}
+              />
+            </label>
+          ))}
+          <div className="setting">
+            <span className="inline">
+              <Sparkles /> Анимация запуска
+            </span>
+            <div className="segmented">
+              {(["full", "fast", "off"] as const).map((mode, i) => (
+                <button
+                  key={mode}
+                  aria-pressed={settings.startup === mode}
+                  onClick={() => change({ ...settings, startup: mode })}
+                >
+                  {["Полная", "Быстрая", "Выкл."][i]}
+                </button>
+              ))}
+            </div>
           </div>
+          <button className="secondary" onClick={replay}>
+            <Volume2 /> Предпросмотр запуска
+          </button>
         </div>
-        <button className="secondary" onClick={replay}>
-          <Volume2 /> Предпросмотр запуска
-        </button>
+        {children}
       </div>
-      {children}
     </section>
   );
 }

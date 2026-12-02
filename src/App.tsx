@@ -588,7 +588,9 @@ export function App() {
             if (settings.startupSound) playStartup();
           }}
         >
-          {canManage && achievementOverview && <AchievementSettings preferences={achievementOverview.preferences} />}
+          {canManage && achievementOverview && (
+            <AchievementSettings preferences={achievementOverview.preferences} />
+          )}
           {canManage && (
             <ArtworkSettings
               hasKey={hasArtKey}
@@ -600,7 +602,7 @@ export function App() {
             />
           )}
           {canManage && (
-            <div className="settings-panel backup-panel">
+            <div className="settings-panel">
               <h2>Резервная копия библиотеки</h2>
               <div className="backup-tools">
                 <button

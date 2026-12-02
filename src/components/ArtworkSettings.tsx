@@ -31,7 +31,7 @@ export function ArtworkSettings({
     }
   }
   return (
-    <div className="settings-panel backup-panel art-settings">
+    <div className="settings-panel art-settings">
       <h2>
         <KeyRound /> SteamGridDB и обложки
       </h2>

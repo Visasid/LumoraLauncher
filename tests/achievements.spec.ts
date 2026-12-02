@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("achievements shelter spoilers, virtualize a large catalog, and filter completed games", async ({ page }) => {
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const settings = { startup: "off", reducedMotion: true, transitions: false, adaptiveColors: true, glass: true,
       showWidgets: true, startupSound: false, uiScale: 100, coverMotion: "off" };
@@ -23,19 +23,31 @@ test("achievements shelter spoilers, virtualize a large catalog, and filter comp
       isTauri: true,
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: "main" } }, transformCallback: () => 1,
-        invoke: async (command: string) => {
+        invoke: async (command: string, args?: { value: typeof preferences }) => {
           if (command === "bootstrap") return { games: [game, other], selectedId: game.id, settings, artwork: {},
             library: { entries: {}, collections: [], sessions: [], totalSeconds: 0, sessionCount: 0, totals: {}, pinned: [], hidden: [] } };
           if (command === "achievement_overview") return { preferences, summaries: { local: summary, other: done } };
           if (command === "achievement_detail") return { binding, summary, entries,
             sync: { schemaAt: null, rarityAt: null, progressAt: null, attemptAt: null, error: null } };
           if (command === "achievement_preview") return [];
+          if (command === "achievement_preferences" && args) {
+            Object.assign(preferences, args.value);
+            return;
+          }
+          if (command === "achievement_connection") return {
+            config: { enabled: false, account: "" },
+            hasKey: false,
+            localAccounts: [{ id: "76561198000000001", name: "Local Steam" }],
+          };
           if (command === "art_key_status") return false;
           return 1;
         },
       },
     });
   });
+});
+
+test("achievements shelter spoilers, virtualize a large catalog, and filter completed games", async ({ page }) => {
   await page.goto("/");
   await page.locator(".ach-widget").click();
   const panel = page.getByRole("dialog", { name: "Достижения игры" });
@@ -62,4 +74,55 @@ test("achievements shelter spoilers, virtualize a large catalog, and filter comp
   await page.getByRole("button", { name: "Коллекции", exact: true }).click();
   await page.getByLabel("Коллекция", { exact: true }).selectOption("__achievement_complete");
   await expect(page.locator(".poster")).toContainText("Финал");
+});
+
+test("achievement settings use shared rows and equal gaps between panels", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Достижения", exact: true });
+  const toggle = panel.getByRole("checkbox", { name: "Система достижений" });
+  const reference = page.getByRole("checkbox", { name: "Акцент в цвет игры" });
+  await expect(toggle).toHaveClass("switch");
+  const switchStyle = (node: Element) => {
+    const style = getComputedStyle(node);
+    const row = getComputedStyle(node.closest("label")!);
+    return [style.appearance, style.borderRadius, style.width, row.borderTopWidth];
+  };
+  expect(await toggle.evaluate(switchStyle)).toEqual(await reference.evaluate(switchStyle));
+
+  for (const [width, height] of [[1440, 900], [960, 640]]) {
+    await page.setViewportSize({ width, height });
+    const geometry = await panel.evaluate(element => {
+      const parent = element.parentElement!;
+      const before = element.previousElementSibling!.getBoundingClientRect();
+      const after = element.nextElementSibling!.getBoundingClientRect();
+      const current = element.getBoundingClientRect();
+      return {
+        expectedGap: parseFloat(getComputedStyle(parent).rowGap),
+        before: current.top - before.bottom,
+        after: after.top - current.bottom,
+        sameWidth: current.width === before.width && current.width === after.width,
+        hasOverflow: parent.scrollWidth > parent.clientWidth,
+      };
+    });
+    expect(geometry.before).toBeGreaterThan(0);
+    expect(geometry.before).toBeCloseTo(geometry.expectedGap);
+    expect(geometry.after).toBeCloseTo(geometry.before);
+    expect(geometry.sameWidth).toBe(true);
+    expect(geometry.hasOverflow).toBe(false);
+  }
+
+  await toggle.uncheck();
+  const volume = panel.getByRole("slider", { name: "Громкость уведомлений" });
+  await volume.press("End");
+  await expect(volume).toHaveValue("100");
+  await panel.getByRole("button", { name: "Сохранить настройки достижений" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Настройки сохранены.");
+  const saved = await page.evaluate(async () =>
+    (await window.__TAURI_INTERNALS__.invoke("achievement_overview")).preferences,
+  );
+  expect(saved).toMatchObject({ enabled: false, volume: 100 });
+  await panel.getByLabel("Аккаунт на этом ПК").selectOption("76561198000000001");
+  await expect(panel.getByRole("textbox", { name: "SteamID64" })).toHaveValue("76561198000000001");
+  await expect(panel.getByLabel("Ключ Steam Web API")).toHaveAttribute("type", "password");
 });

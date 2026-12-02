@@ -461,8 +461,8 @@ kbd {
 .ach-dialog { width: min(920px, 94vw); }
 .ach-dialog::backdrop { background: #070812b5; backdrop-filter: blur(5px); }
 .ach-dialog h2 { margin-bottom: 0.2em; }
-.ach-dialog h3, .ach-stat h3, .ach-settings h3 { margin-block: 0.6em; }
-.ach-dialog p, .ach-settings p { margin: 0.45em 0 0.75em; color: #d1ccdf; }
+.ach-dialog h3, .ach-stat h3 { margin-block: 0.6em; }
+.ach-dialog p { margin: 0.45em 0 0.75em; color: #d1ccdf; }
 .ach-overview, .ach-binding, .ach-inspect {
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -841,14 +841,25 @@ kbd {
 .empty p {
   margin-top: 0.4em;
 }
-.settings-panel {
+.settings-panels {
+  display: grid;
   max-width: 780px;
+  gap: 16px;
 }
 .settings-panel h2 {
   margin: 0 0 0.6em;
 }
+.settings-panel h3 {
+  margin: 1.35em 0 0.55em;
+  font-weight: 600;
+}
+.settings-hint {
+  margin-bottom: 0.7em;
+  color: var(--muted);
+}
 .setting {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 0.8em 0;
@@ -858,8 +869,23 @@ kbd {
   display: inline-flex;
   gap: 0.6em;
 }
+.setting-value {
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.setting input[type="number"] {
+  width: 6em;
+}
+.setting .settings-credential {
+  width: min(16em, 50%);
+}
+.settings-actions {
+  margin-top: 0.7em;
+}
 .switch {
   appearance: none;
+  flex: none;
   width: 2.4em;
   height: 1.4em;
   border: 1px solid #ffffff40;
@@ -1173,6 +1199,7 @@ dialog::backdrop {
 .library-title,
 .library-tools,
 .backup-tools,
+.settings-actions,
 .confirm-actions {
   display: flex;
   align-items: center;
@@ -1202,6 +1229,8 @@ dialog::backdrop {
   font-size: 0.88em;
 }
 .app select,
+.setting input[type="number"],
+.setting input.settings-credential,
 .editor-dialog input:not([type="checkbox"]),
 .editor-dialog textarea {
   background: #111320;
@@ -1285,9 +1314,6 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 0.55em;
-}
-.backup-panel {
-  margin-top: 16px;
 }
 .session-list {
   display: grid;
