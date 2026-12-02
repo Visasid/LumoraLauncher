@@ -10,26 +10,63 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
-const socket = createServer();
-socket.listen(0, "127.0.0.1");
-await once(socket, "listening");
-const port = socket.address().port;
-await new Promise(done => socket.close(done));
 const profile = await mkdtemp(join(tmpdir(), "lumora-atmosphere-"));
-const app = spawn(resolve("src-tauri/target/release/lumora.exe"), [], {
-  env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: profile,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port },
-});
-const exited = once(app, "exit");
 const dataRoot = join(process.env.APPDATA, "com.lumora.launcher");
+const positionsPath = join(dataRoot, "music-positions.json");
+const originalPositions = await readFile(positionsPath).catch(error => {
+  if (error.code === "ENOENT") return null;
+  throw error;
+});
 const marker = Date.now().toString(36);
 const fixtureTitle = "Атмосфера " + marker;
 const musicFiles = [];
+const artworkFiles = [];
+let app, exited;
 let browser, page, db, configRow, initialId, initialSettings, game, videoFile, changedConfig, minimized;
 let windowHandle;
 const invoke = (command, args) => page.evaluate(({ command, args }) =>
   window.__TAURI_INTERNALS__.invoke(command, args), { command, args });
 const nativeWindow = promisify(execFile);
+
+async function open() {
+  const socket = createServer();
+  socket.listen(0, "127.0.0.1");
+  await once(socket, "listening");
+  const port = socket.address().port;
+  await new Promise(done => socket.close(done));
+  app = spawn(resolve("src-tauri/target/release/lumora.exe"), [], {
+    env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: profile,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port },
+  });
+  exited = once(app, "exit");
+  windowHandle = undefined;
+  const endpoint = "http://127.0.0.1:" + port;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (app.exitCode !== null) throw new Error("Lumora closed before WebView2 was ready.");
+    try { if ((await fetch(endpoint + "/json/version")).ok) break; } catch {}
+    await delay(150);
+  }
+  browser = await chromium.connectOverCDP(endpoint, { timeout: 7000 });
+  page = browser.contexts()[0].pages()[0] ?? await browser.contexts()[0].waitForEvent("page");
+  await page.waitForURL(/tauri\.localhost/);
+  const expectedScript = (await readFile("dist/index.html", "utf8")).match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+  expect(await page.locator('script[type="module"][src]').first().getAttribute("src")).toBe(expectedScript);
+  await expect(page.locator(".boot")).toHaveCount(0);
+  await windowMode(9);
+  await page.bringToFront();
+  await expect.poll(() => invoke("plugin:window|is_minimized", { label: "main" })).toBe(false);
+  await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe("visible");
+}
+
+async function stop() {
+  if (page && !page.isClosed() && app?.exitCode === null) {
+    await page.getByRole("button", { name: "Закрыть Lumora" }).click({ timeout: 2000 }).catch(() => app.kill());
+  }
+  if (app?.exitCode === null) await Promise.race([exited, delay(3500)]);
+  if (app?.exitCode === null) { app.kill(); await exited; }
+  await browser?.close().catch(() => {});
+  browser = page = undefined;
+}
 
 async function windowMode(mode) {
   const { stdout } = await nativeWindow("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
@@ -107,27 +144,33 @@ async function webm() {
   return name;
 }
 
+async function art(slot, color) {
+  const bytes = await page.evaluate(async color => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 96;
+    canvas.height = 50;
+    const context = canvas.getContext("2d");
+    context.fillStyle = color;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 1));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  }, color);
+  const name = randomUUID().replaceAll("-", "").repeat(2) + "-thumb.webp";
+  const root = join(dataRoot, "artwork");
+  await mkdir(root, { recursive: true });
+  const path = join(root, name);
+  artworkFiles.push(path);
+  await writeFile(path, Buffer.from(bytes), { flag: "wx" });
+  db.prepare("INSERT INTO media(game_id,kind,path,provider,owned_cache,artwork_slot,thumbnail_path) VALUES (?, ?, ?, 'local', 1, ?, ?)")
+    .run(game, slot === "hero" ? "hero" : "cover", name, slot, name);
+}
+
 try {
-  const endpoint = "http://127.0.0.1:" + port;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (app.exitCode !== null) throw new Error("Lumora closed before WebView2 was ready.");
-    try { if ((await fetch(endpoint + "/json/version")).ok) break; } catch {}
-    await delay(150);
-  }
-  browser = await chromium.connectOverCDP(endpoint, { timeout: 7000 });
-  page = browser.contexts()[0].pages()[0] ?? await browser.contexts()[0].waitForEvent("page");
-  await page.waitForURL(/tauri\.localhost/);
-  const expectedScript = (await readFile("dist/index.html", "utf8")).match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
-  expect(await page.locator('script[type="module"][src]').first().getAttribute("src")).toBe(expectedScript);
-  await expect(page.locator(".boot")).toHaveCount(0);
-  await windowMode(9);
-  await page.bringToFront();
-  await expect.poll(() => invoke("plugin:window|is_minimized", { label: "main" })).toBe(false);
-  await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe("visible");
+  await open();
   const initial = await invoke("bootstrap");
   initialId = initial.selectedId;
   initialSettings = initial.settings;
-  await invoke("save_settings", { settings: { ...initialSettings, reducedMotion: false, liveBackgrounds: true } });
+  await invoke("save_settings", { settings: { ...initialSettings, adaptiveColors: true, reducedMotion: false, liveBackgrounds: true } });
   await page.emulateMedia({ reducedMotion: "no-preference" });
 
   db = new DatabaseSync(join(dataRoot, "lumora.sqlite3"), { timeout: 5000 });
@@ -147,12 +190,16 @@ try {
     directory: "", arguments: [], trackingPath: "",
   } } })).selectedId;
   await invoke("audio_save_game", { id: game, playlist: { tracks: [local], order: "sequence", repeat: true, volume: 100 } });
-  const appearance = await invoke("appearance_save", { id: game, options: { accent: "#b7a3ff", liveBackground: true, zoom: 110 } });
+  const appearance = await invoke("appearance_save", { id: game, options: { liveBackground: true, zoom: 110 } });
+  await art("hero", "#e78f2d");
+  await art("wide", "#2176e6");
   appearance.video = await webm();
   db.prepare("UPDATE game_appearance SET overrides = ? WHERE game_id = ?").run(JSON.stringify(appearance), game);
 
   await page.reload();
   await expect(page.locator(".hero-copy h1")).toHaveText(fixtureTitle);
+  await expect.poll(() => page.locator(".app").evaluate(el => el.style.getPropertyValue("--accent")))
+    .toMatch(/^hsl\(21\d /);
   const content = page.locator("video.live-backdrop");
   await expect(content).toHaveClass(/live-backdrop-visible/, { timeout: 12000 });
   expect(await content.evaluate(video => video.muted && !video.paused)).toBe(true);
@@ -184,24 +231,33 @@ try {
   await expect.poll(async () => (await status()).playing).toBe(true);
   await expect.poll(async () => (await status()).positionMs).toBeGreaterThan(pausedAt);
   await expect(content).toHaveClass(/live-backdrop-visible/);
-  console.log("Windows WebView2 and Rodio: active WebM, muted playback, individual and global playlists, seek, pause and restore verified.");
+  const beforeRestart = (await status()).positionMs;
+  await stop();
+  const positions = JSON.parse(await readFile(positionsPath, "utf8"));
+  expect(positions[game].file).toBe(local.file);
+  expect(positions[game].milliseconds).toBeGreaterThanOrEqual(beforeRestart);
+  await open();
+  await expect.poll(async () => (await status()).track).toBe(local.title);
+  await expect.poll(async () => (await status()).positionMs).toBeGreaterThanOrEqual(beforeRestart);
+  console.log("Windows WebView2 and Rodio: banner accent, WebM, playlist switching, minimize/restore and a fresh process restoring the WAV position verified.");
 } finally {
   if (page && !page.isClosed() && app.exitCode === null) {
     if (minimized) await windowMode(9).catch(() => {});
     if (game) await invoke("change_library", { change: { type: "removeGame", id: game } }).catch(() => {});
     if (initialId) await invoke("select_game", { id: initialId }).catch(() => {});
     if (initialSettings) await invoke("save_settings", { settings: initialSettings }).catch(() => {});
-    await page.getByRole("button", { name: "Закрыть Lumora" }).click({ timeout: 2000 }).catch(() => app.kill());
   }
-  if (app.exitCode === null) await Promise.race([exited, delay(3500)]);
-  if (app.exitCode === null) { app.kill(); await exited; }
+  await stop();
   if (changedConfig && db) {
     if (configRow) db.prepare("INSERT OR REPLACE INTO settings VALUES ('soundscape', ?)").run(configRow.value);
     else db.prepare("DELETE FROM settings WHERE key = 'soundscape'").run();
   }
   db?.close();
-  await browser?.close().catch(() => {});
+  if (changedConfig) {
+    if (originalPositions) await writeFile(positionsPath, originalPositions);
+    else await rm(positionsPath, { force: true });
+  }
   if (videoFile) await rm(videoFile, { force: true });
-  for (const path of musicFiles) await rm(path, { force: true });
+  for (const path of [...musicFiles, ...artworkFiles]) await rm(path, { force: true });
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
 }

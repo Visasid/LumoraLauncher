@@ -26,13 +26,13 @@ export const selectBackgroundVideo = (id: string, remove: boolean) =>
   invoke<GameAppearance | null>("appearance_video", { id, remove });
 
 const paletteCache = new Map<string, string | null>();
-export function usePalette(id: string, file: string | undefined, enabled: boolean) {
-  const [derived, setDerived] = useState<{ file: string; accent: string | null }>();
+export function usePalette(id: string, source: string, enabled: boolean) {
+  const [derived, setDerived] = useState<{ source: string; accent: string | null }>();
   useEffect(() => {
-    if (!file || !enabled) return;
-    const cached = paletteCache.get(file);
+    if (!source || !enabled) return;
+    const cached = paletteCache.get(source);
     if (cached !== undefined) {
-      setDerived({ file, accent: cached });
+      setDerived({ source, accent: cached });
       return;
     }
     let current = true;
@@ -40,14 +40,14 @@ export function usePalette(id: string, file: string | undefined, enabled: boolea
       void invoke<string | null>("appearance_palette", { id }).then(accent => {
         if (!current) return;
         if (paletteCache.size >= 128) paletteCache.clear();
-        paletteCache.set(file, accent);
-        setDerived({ file, accent });
+        paletteCache.set(source, accent);
+        setDerived({ source, accent });
       }).catch(() => {});
     }, 180);
     return () => {
       current = false;
       window.clearTimeout(delay);
     };
-  }, [id, file, enabled]);
-  return enabled && file && derived?.file === file ? derived.accent : null;
+  }, [id, source, enabled]);
+  return enabled && derived?.source === source ? derived.accent : null;
 }

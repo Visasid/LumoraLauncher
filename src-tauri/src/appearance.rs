@@ -168,18 +168,22 @@ impl Database {
         Ok(value)
     }
 
-    fn palette_file(&self, id: &str) -> Result<Option<String>> {
-        self.connection
-            .query_row(
+    fn palette_files(&self, id: &str) -> Result<Vec<String>> {
+        let mut query = self
+            .connection
+            .prepare(
                 "SELECT thumbnail_path FROM media WHERE game_id=?1 AND owned_cache=1 AND
             artwork_slot IN ('hero','wide','grid') AND thumbnail_path IS NOT NULL
-            ORDER BY CASE artwork_slot WHEN 'hero' THEN 0 WHEN 'wide' THEN 1 ELSE 2 END LIMIT 1",
-                [id],
-                |row| row.get::<_, String>(0),
+            ORDER BY CASE artwork_slot WHEN 'wide' THEN 0 WHEN 'hero' THEN 1 ELSE 2 END",
             )
-            .optional()
-            .map_err(text_error)
-            .map(|value| value.filter(|name| owned_name(name)))
+            .map_err(text_error)?;
+        let rows = query
+            .query_map([id], |row| row.get::<_, String>(0))
+            .map_err(text_error)?;
+        let files = rows
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(text_error)?;
+        Ok(files.into_iter().filter(|name| owned_name(name)).collect())
     }
 }
 
@@ -285,13 +289,18 @@ pub async fn appearance_save(
 #[tauri::command]
 pub async fn appearance_palette(state: State<'_, AppState>, id: String) -> Result<Option<String>> {
     let state = state.inner().clone();
-    let Some(file) = with_database(state.clone(), move |db| db.palette_file(&id)).await? else {
+    let files = with_database(state.clone(), move |db| db.palette_files(&id)).await?;
+    if files.is_empty() {
         return Ok(None);
-    };
-    let path = state.directory.join("artwork").join(file);
-    tauri::async_runtime::spawn_blocking(move || palette(path))
+    }
+    let root = state.directory.join("artwork");
+    tauri::async_runtime::spawn_blocking(move || asset_palette(&root, &files))
         .await
         .map_err(text_error)
+}
+
+fn asset_palette(root: &Path, files: &[String]) -> Option<String> {
+    files.iter().find_map(|file| palette(root.join(file)))
 }
 
 #[tauri::command]
@@ -339,6 +348,47 @@ pub async fn appearance_video(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::artwork::{Origin, Picture, Slot};
+    use std::io::Cursor;
+
+    #[test]
+    fn appearance_palette_prefers_the_banner_and_falls_back_to_the_hero() {
+        let db = Database::initialize(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
+        let root = std::env::temp_dir().join(format!("lumora-banner-{}", uuid::Uuid::new_v4()));
+        let set_art = |slot, color| {
+            let mut png = Cursor::new(Vec::new());
+            image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(40, 30, image::Rgb(color)))
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            db.set_picture(
+                &root,
+                "rpg",
+                slot,
+                Picture::prepare(png.into_inner(), slot).unwrap(),
+                Origin {
+                    provider: "local",
+                    provider_id: None,
+                    credit: None,
+                },
+            )
+            .unwrap()
+        };
+        set_art(Slot::Hero, [231, 143, 45]);
+        let banner = set_art(Slot::Wide, [33, 118, 230]);
+        let paths = db.palette_files("rpg").unwrap();
+        assert_eq!(paths[0], banner["rpg"].assets[&Slot::Wide].thumbnail);
+        assert_eq!(
+            asset_palette(&root, &paths).as_deref(),
+            Some("hsl(214 73% 75%)")
+        );
+
+        set_art(Slot::Wide, [80, 80, 80]);
+        assert_eq!(
+            asset_palette(&root, &db.palette_files("rpg").unwrap()).as_deref(),
+            Some("hsl(32 73% 75%)")
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn appearance_persistence_keeps_video_when_options_change() {

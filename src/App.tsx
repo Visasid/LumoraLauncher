@@ -197,7 +197,9 @@ export function App() {
     }, !foreground || runningGame || boot ? 0 : 240);
     return () => window.clearTimeout(timer);
   }, [audioGame, appearance?.music, boot, canManage, foreground, runningGame, sound]);
-  const derivedAccent = usePalette(game.id, (media?.hero ?? media?.wide ?? media?.grid)?.thumbnail,
+  const paletteSource = [media?.wide?.thumbnail, media?.hero?.thumbnail, media?.grid?.thumbnail]
+    .filter(Boolean).join("/");
+  const derivedAccent = usePalette(game.id, paletteSource,
     canManage && foreground && showHero && settings.adaptiveColors && !options.accent);
   const accent = showHero
     ? options.accent ?? (settings.adaptiveColors ? derivedAccent ?? game.accent : "#c4b5fd")

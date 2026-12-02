@@ -154,7 +154,7 @@ impl Database {
     }
 }
 
-fn owned_track(file: &str) -> bool {
+pub(crate) fn owned_track(file: &str) -> bool {
     file.rsplit_once('.').is_some_and(|(id, ext)| {
         id.len() == 32
             && id.bytes().all(|b| b.is_ascii_hexdigit())

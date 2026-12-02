@@ -1,10 +1,10 @@
 use crate::{
     audio::{AudioStatus, Cue, Order, Playlist, Settings, Track},
     db::Result,
+    music_positions::Positions,
 };
 use rodio::{buffer::SamplesBuffer, Decoder, OutputStream, OutputStreamBuilder, Sink};
 use std::{
-    collections::HashMap,
     fs::File,
     io::Cursor,
     path::{Path, PathBuf},
@@ -34,6 +34,7 @@ pub struct Scene {
 enum Message {
     Scene(Scene),
     Cue(Cue, u8),
+    Save(Sender<()>),
 }
 
 struct Deck {
@@ -55,19 +56,19 @@ struct Engine {
     order: Vec<usize>,
     cursor: usize,
     stopped: bool,
-    positions: HashMap<String, (String, Duration)>,
+    positions: Positions,
     error: Option<String>,
     startup_count: u64,
 }
 
 impl Runtime {
-    pub fn new(root: PathBuf) -> Result<Self> {
+    pub fn new(root: PathBuf, positions: PathBuf) -> Result<Self> {
         let (send, receive) = mpsc::channel();
         let status = Arc::new(Mutex::new(AudioStatus::default()));
         let output = status.clone();
         std::thread::Builder::new()
             .name("lumora-audio".into())
-            .spawn(move || Engine::new(root).run(receive, output))
+            .spawn(move || Engine::new(root, positions).run(receive, output))
             .map_err(|e| e.to_string())?;
         Ok(Self {
             send,
@@ -104,10 +105,17 @@ impl Runtime {
             .map(|status| status.clone())
             .unwrap_or_default()
     }
+
+    pub fn flush(&self) {
+        let (done, completion) = mpsc::channel();
+        if self.send.send(Message::Save(done)).is_ok() {
+            let _ = completion.recv_timeout(Duration::from_millis(600));
+        }
+    }
 }
 
 impl Engine {
-    fn new(root: PathBuf) -> Self {
+    fn new(root: PathBuf, positions: PathBuf) -> Self {
         Self {
             root,
             stream: None,
@@ -119,7 +127,7 @@ impl Engine {
             order: vec![],
             cursor: 0,
             stopped: false,
-            positions: HashMap::new(),
+            positions: Positions::new(positions),
             error: None,
             startup_count: 0,
         }
@@ -127,6 +135,7 @@ impl Engine {
 
     fn run(mut self, receive: Receiver<Message>, status: Arc<Mutex<AudioStatus>>) {
         let mut last = Instant::now();
+        let mut next_checkpoint = last + Duration::from_secs(8);
         loop {
             let fade_active = self.outgoing.is_some()
                 || self.current.as_ref().is_some_and(|deck| {
@@ -155,12 +164,23 @@ impl Engine {
                     Ok(()) => {}
                     Err(error) => self.error = Some(error),
                 },
-                Err(RecvTimeoutError::Disconnected) => break,
+                Ok(Message::Save(done)) => {
+                    self.checkpoint();
+                    let _ = done.send(());
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.checkpoint();
+                    break;
+                }
                 Err(RecvTimeoutError::Timeout) => {}
             }
             let now = Instant::now();
             self.tick(now.duration_since(last).min(Duration::from_millis(50)));
             last = now;
+            if now >= next_checkpoint {
+                self.checkpoint();
+                next_checkpoint = now + Duration::from_secs(8);
+            }
             let playing = self
                 .current
                 .as_ref()
@@ -209,13 +229,13 @@ impl Engine {
         let Some(track) = scene.playlist.tracks.get(deck.index) else {
             return;
         };
-        if self.positions.len() >= 128 {
-            self.positions.clear();
-        }
-        self.positions.insert(
-            scene.key.clone(),
-            (track.file.clone(), deck.sink.get_pos().max(deck.start)),
-        );
+        self.positions
+            .insert(&scene.key, track, deck.sink.get_pos().max(deck.start));
+    }
+
+    fn checkpoint(&mut self) {
+        self.remember();
+        let _ = self.positions.save();
     }
 
     fn change_scene(&mut self, next: Scene) {
@@ -225,18 +245,20 @@ impl Engine {
                 && scene.playlist.order == next.playlist.order
         });
         self.fade = Duration::from_millis(u64::from(next.settings.fade_ms));
+        if !next.settings.remember_position {
+            self.positions.clear();
+            let _ = self.positions.save();
+        }
         if !retain {
-            self.remember();
+            if next.settings.remember_position {
+                self.remember();
+            }
             self.outgoing = self.current.take();
             self.order = track_order(&next.playlist);
             self.cursor = 0;
             if next.settings.remember_position {
-                if let Some((file, _)) = self.positions.get(&next.key) {
-                    if let Some(position) = self
-                        .order
-                        .iter()
-                        .position(|&n| next.playlist.tracks[n].file == *file)
-                    {
+                if let Some(track) = self.positions.track(&next.key, &next.playlist.tracks) {
+                    if let Some(position) = self.order.iter().position(|&n| n == track) {
                         self.cursor = position;
                     }
                 }
@@ -319,10 +341,7 @@ impl Engine {
         let index = self.order[self.cursor];
         let track = &scene.playlist.tracks[index];
         let start = if scene.settings.remember_position {
-            self.positions
-                .get(&scene.key)
-                .filter(|(file, _)| file == &track.file)
-                .map(|(_, pos)| *pos)
+            self.positions.get(&scene.key, track)
         } else {
             None
         }

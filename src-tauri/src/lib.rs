@@ -12,6 +12,7 @@ mod credentials;
 mod db;
 mod library;
 mod library_commands;
+mod music_positions;
 mod process;
 mod steam_originals;
 mod steamgrid;
@@ -115,8 +116,11 @@ pub fn run() {
             let directory = app.path().app_data_dir()?;
             let state = AppState {
                 database: Arc::new(Mutex::new(None)),
-                audio: audio_engine::Runtime::new(directory.join("music"))
-                    .map_err(std::io::Error::other)?,
+                audio: audio_engine::Runtime::new(
+                    directory.join("music"),
+                    directory.join("music-positions.json"),
+                )
+                .map_err(std::io::Error::other)?,
                 directory,
                 catalog: steamgrid::Catalog::new().map_err(std::io::Error::other)?,
                 achievements: achievement_commands::Runtime::new()
@@ -190,6 +194,11 @@ pub fn run() {
             achievement_commands::achievement_icon,
             achievement_commands::achievement_pick_icon
         ])
-        .run(tauri::generate_context!())
-        .expect("Lumora could not initialize the desktop runtime");
+        .build(tauri::generate_context!())
+        .expect("Lumora could not initialize the desktop runtime")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<AppState>().audio.flush();
+            }
+        });
 }
