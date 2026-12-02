@@ -93,10 +93,11 @@ pub struct Bootstrap {
     pub artwork: crate::artwork::ArtworkIndex,
 }
 
-pub(crate) const SCHEMA_VERSION: i64 = 3;
+pub(crate) const SCHEMA_VERSION: i64 = 4;
 pub(crate) const MIGRATION_1: &str = include_str!("../migrations/001_initial.sql");
 pub(crate) const MIGRATION_2: &str = include_str!("../migrations/002_library.sql");
 pub(crate) const MIGRATION_3: &str = include_str!("../migrations/003_artwork.sql");
+pub(crate) const MIGRATION_4: &str = include_str!("../migrations/004_achievements.sql");
 
 pub struct Database {
     pub connection: Connection,
@@ -150,6 +151,13 @@ impl Database {
                 .map_err(|e| e.to_string())?;
             transaction.commit().map_err(|e| e.to_string())?;
         }
+        if version < 4 {
+            let transaction = connection.transaction().map_err(|e| e.to_string())?;
+            transaction
+                .execute_batch(MIGRATION_4)
+                .map_err(|e| e.to_string())?;
+            transaction.commit().map_err(|e| e.to_string())?;
+        }
         Ok(Self { connection })
     }
 
@@ -184,7 +192,7 @@ impl Database {
         })
     }
 
-    fn read_json<T: serde::de::DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
+    pub(crate) fn read_json<T: serde::de::DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
         let value: Option<String> = self
             .connection
             .query_row("SELECT value FROM settings WHERE key=?1", [key], |r| {
@@ -197,7 +205,7 @@ impl Database {
             .transpose()
     }
 
-    fn write_json<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
+    pub(crate) fn write_json<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
         let json = serde_json::to_string(value).map_err(|e| e.to_string())?;
         self.connection.execute("INSERT INTO settings(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, json])
             .map_err(|e| e.to_string())?;

@@ -19,6 +19,9 @@ import { artUrl } from "../lib/artwork";
 import type { ArtworkIndex } from "../lib/artwork";
 import type { Settings } from "../lib/platform";
 import { ArtImage } from "./ArtImage";
+import { complete } from "../lib/achievements";
+import type { Overview } from "../lib/achievements";
+import type { ReactNode } from "react";
 
 export interface HomeProps {
   games: Game[];
@@ -36,6 +39,8 @@ export interface HomeProps {
   count: number;
   menu: (game: Game, event: MouseEvent) => void;
   favorites: () => void;
+  achievements?: Overview;
+  achievementWidget?: ReactNode;
 }
 export function Home({
   games,
@@ -53,6 +58,8 @@ export function Home({
   count,
   menu,
   favorites,
+  achievements,
+  achievementWidget,
 }: HomeProps) {
   const strip = useRef<HTMLDivElement>(null);
   const index = games.findIndex((g) => g.id === game.id);
@@ -103,6 +110,7 @@ export function Home({
               <button
                 key={g.id}
                 className="tile"
+                data-completed={achievements?.preferences.frames && complete(achievements.summaries[g.id])}
                 aria-pressed={g.id === game.id}
                 onClick={() => select(g.id)}
                 onDoubleClick={() => details(g)}
@@ -135,6 +143,8 @@ export function Home({
                   />
                 )}
                 <b>{g.title}</b>
+                {achievements?.preferences.frames && complete(achievements.summaries[g.id]) &&
+                  <img className="ach-cover-mark" src="/brand/symbol.svg" alt="Завершено на 100%" />}
                 {g.favorite && (
                   <Heart className="tile-heart" fill="currentColor" />
                 )}
@@ -205,7 +215,8 @@ export function Home({
         </div>
       </section>
       {widgets && (
-        <div className="widgets">
+        <div className={"widgets" + (achievementWidget ? " with-achievements" : "")}>
+          {achievementWidget}
           <button className="widget fav-widget" onClick={favorites}>
             <span className="widget-label">
               <Heart /> Избранное <ArrowUpRight />

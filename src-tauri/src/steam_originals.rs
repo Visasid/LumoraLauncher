@@ -12,6 +12,16 @@ pub struct Link {
     metadata: Option<Metadata>,
 }
 
+impl Link {
+    pub fn app_id(&self) -> Option<u32> {
+        match &self.id {
+            AppId::Number(id) => Some(*id),
+            AppId::Text(id) => id.parse().ok(),
+        }
+        .filter(|id| *id != 0)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum AppId {
@@ -77,12 +87,8 @@ fn locale(files: &Localized) -> Option<&str> {
 pub fn images(links: Vec<Link>) -> Vec<Original> {
     let mut result: Vec<Original> = Vec::new();
     for link in links.into_iter().take(8) {
-        let app = match link.id {
-            AppId::Number(id) => id,
-            AppId::Text(id) => match id.parse::<u32>() {
-                Ok(value) => value,
-                Err(_) => continue,
-            },
+        let Some(app) = link.app_id() else {
+            continue;
         };
         let Some(data) = link.metadata.filter(|_| app != 0) else {
             continue;

@@ -1,3 +1,8 @@
+mod achievement_commands;
+mod achievement_steam;
+#[cfg(test)]
+mod achievement_tests;
+mod achievements;
 mod art_commands;
 mod artwork;
 mod credentials;
@@ -18,6 +23,7 @@ struct AppState {
     directory: std::path::PathBuf,
     monitor: Arc<Mutex<process::Monitor>>,
     catalog: steamgrid::Catalog,
+    achievements: achievement_commands::Runtime,
 }
 
 async fn with_database<T: Send + 'static>(
@@ -52,8 +58,20 @@ async fn bootstrap(state: tauri::State<'_, AppState>) -> Result<Bootstrap, Strin
 }
 
 #[tauri::command]
-async fn select_game(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
-    with_database(state.inner().clone(), move |db| db.select_game(&id)).await
+async fn select_game(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<(), String> {
+    let game = id.clone();
+    with_database(state.inner().clone(), move |db| db.select_game(&id)).await?;
+    achievement_commands::queue(
+        state.inner().clone(),
+        app,
+        game,
+        achievement_commands::Trigger::Selected,
+    );
+    Ok(())
 }
 
 #[tauri::command]
@@ -88,17 +106,24 @@ pub fn run() {
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let state = AppState {
                 database: Arc::new(Mutex::new(None)),
                 directory: app.path().app_data_dir()?,
                 catalog: steamgrid::Catalog::new().map_err(std::io::Error::other)?,
+                achievements: achievement_commands::Runtime::new()
+                    .map_err(std::io::Error::other)?,
                 monitor: Arc::new(Mutex::new(
                     process::Monitor::new().map_err(std::io::Error::other)?,
                 )),
             };
             app.manage(state.clone());
             let app_handle = app.handle().clone();
+            tauri::async_runtime::spawn(achievement_commands::background(
+                state.clone(),
+                app_handle.clone(),
+            ));
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 let changed = (|| {
@@ -133,7 +158,20 @@ pub fn run() {
             art_commands::art_recommend,
             art_commands::art_pick_local,
             art_commands::art_remove,
-            art_commands::art_clean
+            art_commands::art_clean,
+            achievement_commands::achievement_overview,
+            achievement_commands::achievement_detail,
+            achievement_commands::achievement_stats,
+            achievement_commands::achievement_preview,
+            achievement_commands::achievement_preferences,
+            achievement_commands::achievement_connection,
+            achievement_commands::achievement_connect,
+            achievement_commands::achievement_change,
+            achievement_commands::achievement_candidates,
+            achievement_commands::achievement_refresh,
+            achievement_commands::achievement_infer,
+            achievement_commands::achievement_icon,
+            achievement_commands::achievement_pick_icon
         ])
         .run(tauri::generate_context!())
         .expect("Lumora could not initialize the desktop runtime");

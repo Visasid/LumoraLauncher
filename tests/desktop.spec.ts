@@ -220,7 +220,7 @@ test("large library keeps only visible cards mounted", async ({ page }) => {
                   hidden: [],
                 },
               }
-            : 1,
+            : command === "achievement_overview" ? undefined : 1,
       },
     });
   });
@@ -308,6 +308,7 @@ test("artwork studio disambiguates SteamGridDB matches and saves without exposin
           if (command === "plugin:path|resolve_directory")
             return "C:\\fixture-data";
           if (command === "art_key_status") return false;
+          if (command === "achievement_overview") return undefined;
           if (command === "art_set_key") {
             keySaved = typeof args.key === "string";
             return;

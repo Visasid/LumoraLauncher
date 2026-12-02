@@ -228,7 +228,7 @@ impl Picture {
             animation,
         })
     }
-    fn store(&self, root: &Path) -> Result<()> {
+    pub(crate) fn store(&self, root: &Path) -> Result<()> {
         fs::create_dir_all(root).map_err(text_error)?;
         for (name, bytes) in &self.files {
             let dest = root.join(name);

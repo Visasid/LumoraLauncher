@@ -364,6 +364,29 @@ impl Catalog {
         {
             return Ok(result.clone());
         }
+        let result = steam_originals::images(self.steam_links(key, game).await?);
+        let mut cache = self.originals.lock().map_err(|_| "Каталог недоступен.")?;
+        cache.retain(|_, (cached, _)| cached.elapsed() < Duration::from_secs(900));
+        if cache.len() >= 128 {
+            cache.clear();
+        }
+        cache.insert(game, (Instant::now(), result.clone()));
+        Ok(result)
+    }
+
+    pub async fn steam_app_ids(&self, key: &str, game: u32) -> Result<Vec<u32>> {
+        let mut ids: Vec<_> = self
+            .steam_links(key, game)
+            .await?
+            .iter()
+            .filter_map(steam_originals::Link::app_id)
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        Ok(ids)
+    }
+
+    async fn steam_links(&self, key: &str, game: u32) -> Result<Vec<steam_originals::Link>> {
         let mut url = self.endpoint(&["games", "id", &game.to_string()]);
         url.query_pairs_mut().append_pair("platformdata", "steam");
         let reply = self
@@ -386,20 +409,11 @@ impl Catalog {
         if !details.success {
             return Err("Данные об оригиналах Steam недоступны.".into());
         }
-        let result = steam_originals::images(
-            details
-                .data
-                .and_then(|d| d.external_platform_data)
-                .map(|data| data.steam)
-                .unwrap_or_default(),
-        );
-        let mut cache = self.originals.lock().map_err(|_| "Каталог недоступен.")?;
-        cache.retain(|_, (cached, _)| cached.elapsed() < Duration::from_secs(900));
-        if cache.len() >= 128 {
-            cache.clear();
-        }
-        cache.insert(game, (Instant::now(), result.clone()));
-        Ok(result)
+        Ok(details
+            .data
+            .and_then(|d| d.external_platform_data)
+            .map(|data| data.steam)
+            .unwrap_or_default())
     }
     pub async fn preferred_original(&self, key: &str, game: u32, slot: Slot) -> Option<Selected> {
         self.original_assets(key, game)

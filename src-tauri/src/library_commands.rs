@@ -68,12 +68,24 @@ pub async fn change_library(
 }
 
 #[tauri::command]
-pub async fn launch_game(state: tauri::State<'_, AppState>, id: String) -> Result<bool> {
+pub async fn launch_game(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<bool> {
     let monitor = state.monitor.clone();
-    with_database(state.inner().clone(), move |db| {
+    let game = id.clone();
+    let tracked = with_database(state.inner().clone(), move |db| {
         monitor.lock().map_err(text_error)?.launch(db, &id)
     })
-    .await
+    .await?;
+    crate::achievement_commands::queue(
+        state.inner().clone(),
+        app,
+        game,
+        crate::achievement_commands::Trigger::Started,
+    );
+    Ok(tracked)
 }
 
 #[derive(Deserialize)]
@@ -177,7 +189,7 @@ fn restore_copy(db: &Database, path: &std::path::Path) -> Result<Bootstrap> {
     let version: i64 = staged
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(text_error)?;
-    if version == 2 {
+    if matches!(version, 2 | 3) {
         let expected = rusqlite::Connection::open_in_memory().map_err(text_error)?;
         expected
             .execute_batch(crate::db::MIGRATION_1)
@@ -185,11 +197,21 @@ fn restore_copy(db: &Database, path: &std::path::Path) -> Result<Bootstrap> {
         expected
             .execute_batch(crate::db::MIGRATION_2)
             .map_err(text_error)?;
+        if version == 3 {
+            expected
+                .execute_batch(crate::db::MIGRATION_3)
+                .map_err(text_error)?;
+        }
         if schema(&staged)? != schema(&expected)? {
             return Err("Формат копии библиотеки не поддерживается.".into());
         }
+        if version == 2 {
+            staged
+                .execute_batch(crate::db::MIGRATION_3)
+                .map_err(text_error)?;
+        }
         staged
-            .execute_batch(crate::db::MIGRATION_3)
+            .execute_batch(crate::db::MIGRATION_4)
             .map_err(text_error)?;
     }
     let candidate = Database { connection: staged };

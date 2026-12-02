@@ -21,6 +21,7 @@ mod platform {
         },
     };
     const TARGET: PCWSTR = w!("Lumora/SteamGridDB");
+    const STEAM_ACHIEVEMENTS: PCWSTR = w!("Lumora/SteamWebAPI");
     fn missing(error: &windows::core::Error) -> bool {
         error.code() == HRESULT::from_win32(ERROR_NOT_FOUND.0)
     }
@@ -29,6 +30,12 @@ mod platform {
     }
     pub fn update(value: Option<&str>) -> Result<()> {
         update_target(TARGET, value)
+    }
+    pub fn read_steam() -> Result<Option<String>> {
+        read_target(STEAM_ACHIEVEMENTS)
+    }
+    pub fn update_steam(value: Option<&str>) -> Result<()> {
+        update_target(STEAM_ACHIEVEMENTS, value)
     }
     fn read_target(target: PCWSTR) -> Result<Option<String>> {
         let mut pointer = std::ptr::null_mut();
@@ -112,5 +119,11 @@ mod platform {
     pub fn update(_: Option<&str>) -> Result<()> {
         Err("Системное хранилище ключей доступно в Windows.".into())
     }
+    pub fn read_steam() -> Result<Option<String>> {
+        Ok(None)
+    }
+    pub fn update_steam(value: Option<&str>) -> Result<()> {
+        update(value)
+    }
 }
-pub use platform::{read, update};
+pub use platform::{read, read_steam, update, update_steam};

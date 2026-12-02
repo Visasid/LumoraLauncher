@@ -28,6 +28,7 @@ import {
   Play,
   Plus,
   Trash2,
+  Trophy,
   Search,
   Settings2,
   Square,
@@ -40,6 +41,11 @@ import { Browse } from "./components/Browse";
 import { ArtworkStudio } from "./components/ArtworkStudio";
 import { ArtworkSettings } from "./components/ArtworkSettings";
 import { ArtImage } from "./components/ArtImage";
+import { AchievementSettings } from "./components/AchievementSettings";
+import { AchievementPanel } from "./components/AchievementPanel";
+import { AchievementStatistics, AchievementToast, AchievementWidget } from "./components/AchievementWidgets";
+import { achievements } from "./lib/achievements";
+import type { Award, Overview } from "./lib/achievements";
 import { artKeyStatus, artUrl } from "./lib/artwork";
 import type { ArtworkIndex } from "./lib/artwork";
 import {
@@ -109,6 +115,11 @@ export function App() {
   const [launching, setLaunching] = useState<string | null>(null);
   const [artId, setArtId] = useState<string | null>(null);
   const [hasArtKey, setHasArtKey] = useState(false);
+  const [achievementId, setAchievementId] = useState<string | null>(null);
+  const [achievementOverview, setAchievementOverview] = useState<Overview>();
+  const [achievementRevision, setAchievementRevision] = useState(0);
+  const [awards, setAwards] = useState<Award[][]>([]);
+  const dismissAward = useCallback(() => setAwards(queue => queue.slice(1)), []);
   const canManage = desktop && !offline && ready;
   const slot = useRef<HTMLSpanElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -125,6 +136,13 @@ export function App() {
     visibleGames[0] ??
     demo().games[0];
   const artworkGame = data.games.find((g) => g.id === artId);
+  const achievementGame = data.games.find((g) => g.id === achievementId);
+  const shownAchievements = achievementOverview?.preferences.enabled ? achievementOverview : undefined;
+  const gameAchievements = shownAchievements?.summaries[game.id];
+  const openAchievements = (id: string) => {
+    setOverlay(null);
+    setAchievementId(id);
+  };
   const media = data.artwork[game.id]?.assets;
   const customHero = artUrl(media?.hero?.file);
   const hero = customHero && customHero !== badHero ? customHero : game.hero;
@@ -137,8 +155,29 @@ export function App() {
   const reduced = Boolean(systemReduced || settings.reducedMotion);
   const smooth = !reduced && settings.transitions;
   const coverMotion = reduced ? "off" : settings.coverMotion;
-  const changeArtwork = (artwork: ArtworkIndex) =>
+  const changeArtwork = (artwork: ArtworkIndex) => {
+    if (artId && artwork[artId]?.matchId !== data.artwork[artId]?.matchId) {
+      void achievements.infer(artId).catch(() => {});
+    }
     setData((current) => ({ ...current, artwork }));
+  };
+  const loadAchievements = useCallback(() => {
+    void achievements.overview().then(setAchievementOverview).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!canManage) return;
+    const stop = achievements.onChange(update => {
+      loadAchievements();
+      setAchievementRevision(value => value + 1);
+      if (update.awards.length) setAwards(queue => [...queue.slice(0, 7), update.awards]);
+    });
+    loadAchievements();
+    return () => { void stop.then(fn => fn()).catch(() => {}); };
+  }, [canManage, loadAchievements]);
+  useEffect(() => {
+    if (!shownAchievements || !canManage || !data.selectedId) return;
+    void achievements.infer(data.selectedId).catch(() => {});
+  }, [Boolean(shownAchievements), canManage, data.selectedId]);
   useEffect(() => {
     if (!canManage) return;
     let active = true;
@@ -293,7 +332,11 @@ export function App() {
   async function transfer(restore: boolean) {
     const updated = await transferLibrary(restore);
     if (updated) {
-      if (restore) setData(updated);
+      if (restore) {
+        setData(updated);
+        loadAchievements();
+        setAchievementRevision(value => value + 1);
+      }
       setFeedback(
         restore
           ? "Библиотека восстановлена из копии."
@@ -338,13 +381,13 @@ export function App() {
       x: Math.max(6, Math.min(e.clientX, innerWidth - 248)),
       y: Math.max(
         6,
-        Math.min(e.clientY, innerHeight - (canManage ? 340 : 150)),
+        Math.min(e.clientY, innerHeight - (canManage ? 380 : 150)),
       ),
     });
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (editor || collectionEditor || confirm || artId) return;
+      if (editor || collectionEditor || confirm || artId || achievementId) return;
       if (boot) {
         if (ready && ["Escape", "Enter", " "].includes(e.key)) {
           e.preventDefault();
@@ -521,6 +564,11 @@ export function App() {
             seconds={data.library.totals[game.id]?.seconds ?? 0}
             count={data.library.totals[game.id]?.count ?? 0}
             favorites={() => navigate("collections")}
+            achievements={shownAchievements}
+            achievementWidget={shownAchievements && gameAchievements?.widget !== false &&
+              (!shownAchievements.preferences.hideEmpty || gameAchievements?.total)
+              ? <AchievementWidget key={game.id} gameId={game.id} revision={achievementRevision} showRarity={shownAchievements.preferences.rarity}
+                summary={gameAchievements} open={() => openAchievements(game.id)} /> : undefined}
           />
         ) : (
           <section className="page">
@@ -540,6 +588,7 @@ export function App() {
             if (settings.startupSound) playStartup();
           }}
         >
+          {canManage && achievementOverview && <AchievementSettings preferences={achievementOverview.preferences} />}
           {canManage && (
             <ArtworkSettings
               hasKey={hasArtKey}
@@ -580,6 +629,9 @@ export function App() {
       ) : (
         <Browse
           section={page}
+          achievements={shownAchievements}
+          achievementStats={shownAchievements && page === "stats" && <AchievementStatistics
+            overview={shownAchievements} games={data.games} revision={achievementRevision} open={openAchievements} />}
           artwork={data.artwork}
           coverMotion={coverMotion}
           selectedId={data.selectedId}
@@ -623,6 +675,10 @@ export function App() {
             onClick={() => setMenu(null)}
           />
           <div className="action-menu" style={{ left: menu.x, top: menu.y }}>
+            {shownAchievements && <button onClick={() => {
+              setMenu(null);
+              openAchievements(currentMenu.id);
+            }}><Trophy /> Достижения</button>}
             {canManage && (
               <button
                 onClick={() => {
@@ -802,6 +858,7 @@ export function App() {
             setData(updated);
             setEditor(null);
             navigate("library");
+            void achievements.infer(updated.selectedId).catch(() => {});
             if (!editor.id && hasArtKey) setArtId(updated.selectedId);
           }}
         />
@@ -820,6 +877,10 @@ export function App() {
           update={changeArtwork}
         />
       )}
+      {achievementGame && shownAchievements && <AchievementPanel key={achievementGame.id}
+        game={achievementGame} prefs={shownAchievements.preferences} revision={achievementRevision} close={() => setAchievementId(null)} />}
+      {awards[0] && shownAchievements?.preferences.notifications && <AchievementToast
+        awards={awards[0]} preferences={shownAchievements.preferences} dismiss={dismissAward} />}
       {collectionEditor && (
         <CollectionEditor
           collection={collectionEditor.collection}

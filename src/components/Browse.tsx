@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, MouseEvent } from "react";
+import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpRight,
@@ -17,6 +17,8 @@ import type { Settings } from "../lib/platform";
 import { artUrl } from "../lib/artwork";
 import type { ArtworkIndex } from "../lib/artwork";
 import { ArtImage } from "./ArtImage";
+import { complete, percent } from "../lib/achievements";
+import type { Overview } from "../lib/achievements";
 
 interface Props {
   section: "library" | "collections" | "stats";
@@ -36,6 +38,8 @@ interface Props {
   editCollection: (c: Collection | null) => void;
   removeCollection: (c: Collection) => void;
   actions: (g: Game, e: MouseEvent) => void;
+  achievements?: Overview;
+  achievementStats?: ReactNode;
 }
 
 export function Browse({
@@ -56,22 +60,28 @@ export function Browse({
   editCollection,
   removeCollection,
   actions,
+  achievements,
+  achievementStats,
 }: Props) {
   const [collectionId, setCollectionId] = useState("");
   const [source, setSource] = useState("all");
   const [sort, setSort] = useState("default");
   const [visibility, setVisibility] = useState("visible");
   const [activity, setActivity] = useState("any");
+  const [achievementFilter, setAchievementFilter] = useState("any");
   const [layout, setLayout] = useState("poster");
   const [scale, setScale] = useState(100);
   const page = useRef<HTMLElement>(null);
   const collection = section === "collections";
   const selected = library.collections.find((c) => c.id === collectionId);
+  const completed = collectionId === "__achievement_complete" && Boolean(achievements);
   const favs = games.filter((g) => g.favorite);
   const filtered = useMemo(() => {
     const members = new Set(selected?.gameIds);
     const base = collection
-      ? selected
+      ? completed
+        ? games.filter(g => complete(achievements?.summaries[g.id]))
+        : selected
         ? games.filter((g) => members.has(g.id))
         : games.filter((g) => g.favorite)
       : favoritesOnly
@@ -85,6 +95,16 @@ export function Browse({
       const entry = library.entries[g.id];
       const group = entry?.kind ?? "demo";
       const played = library.totals[g.id];
+      const award = achievements?.summaries[g.id];
+      const achieved = percent(award);
+      const achievementsMatch = !achievements || achievementFilter === "any" ||
+        (achievementFilter === "with" && Boolean(award?.total || award?.officialTotal)) ||
+        (achievementFilter === "without" && !award?.total && !award?.officialTotal) ||
+        (achievementFilter === "zero" && Boolean(award?.total) && !award?.earned) ||
+        (achievementFilter === "partial" && Boolean(award?.earned) && !complete(award)) ||
+        (achievementFilter === "half" && achieved > 50) ||
+        (achievementFilter === "near" && achieved > 90) ||
+        (achievementFilter === "complete" && complete(award));
       const visibilityMatches =
         visibility === "hidden" ? hidden.has(g.id) : !hidden.has(g.id);
       const activityMatches =
@@ -100,12 +120,17 @@ export function Browse({
         (collection ||
           (visibilityMatches &&
             activityMatches &&
+            achievementsMatch &&
             (source === "all" || source === group))) &&
         (g.title + " " + g.genre + " " + g.subtitle)
           .toLocaleLowerCase()
           .includes(needle)
       );
     });
+    if (achievements && sort === "achievementPercent")
+      return subset.sort((a, b) => percent(achievements.summaries[b.id]) - percent(achievements.summaries[a.id]) || a.title.localeCompare(b.title, "ru"));
+    if (achievements && sort === "achievementCount")
+      return subset.sort((a, b) => (achievements.summaries[b.id]?.earned ?? 0) - (achievements.summaries[a.id]?.earned ?? 0) || a.title.localeCompare(b.title, "ru"));
     if (sort === "title")
       return subset.sort((a, b) => a.title.localeCompare(b.title, "ru"));
     if (sort === "time")
@@ -134,6 +159,9 @@ export function Browse({
     sort,
     visibility,
     activity,
+    achievements,
+    achievementFilter,
+    completed,
   ]);
   useLayoutEffect(() => {
     if (page.current) page.current.scrollTop = 0;
@@ -146,6 +174,7 @@ export function Browse({
     favoritesOnly,
     visibility,
     activity,
+    achievementFilter,
     scale,
     layout,
   ]);
@@ -197,6 +226,7 @@ export function Browse({
             <p>Запустите добавленную игру, чтобы начать учёт времени.</p>
           </div>
         )}
+        {achievementStats}
       </section>
     );
 
@@ -224,10 +254,11 @@ export function Browse({
               Коллекция
               <select
                 aria-label="Коллекция"
-                value={selected?.id ?? ""}
+                value={completed ? "__achievement_complete" : selected?.id ?? ""}
                 onChange={(e) => setCollectionId(e.target.value)}
               >
                 <option value="">Избранное · {favs.length}</option>
+                {achievements && <option value="__achievement_complete">Завершённые игры · {Object.values(achievements.summaries).filter(complete).length}</option>}
                 {library.collections.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} · {c.gameIds.length}
@@ -298,11 +329,16 @@ export function Browse({
             <option value="title">По названию</option>
             <option value="recent">Последний запуск</option>
             <option value="time">По времени в игре</option>
+            {achievements && <><option value="achievementPercent">По прогрессу достижений</option><option value="achievementCount">По числу достижений</option></>}
           </select>
         </label>
       </div>
       {!collection && (
         <div className="library-tools library-views">
+          {achievements && <label className="library-filter">Достижения <select aria-label="Фильтр игр по достижениям" value={achievementFilter} onChange={e => setAchievementFilter(e.target.value)}>
+            <option value="any">Любой прогресс</option><option value="with">С достижениями</option><option value="without">Без достижений</option>
+            <option value="zero">0%</option><option value="partial">Частичный</option><option value="half">Более 50%</option><option value="near">Более 90%</option><option value="complete">Завершены</option>
+          </select></label>}
           <label className="library-filter">
             Вид
             <select
@@ -374,6 +410,7 @@ export function Browse({
         actions={actions}
         layout={collection ? "poster" : layout}
         scale={scale}
+        achievements={achievements}
       />
       {!filtered.length && (
         <div className="empty">
@@ -402,6 +439,7 @@ function GameGrid({
   actions,
   layout,
   scale,
+  achievements,
 }: {
   games: Game[];
   artwork: ArtworkIndex;
@@ -413,6 +451,7 @@ function GameGrid({
   actions: (g: Game, e: MouseEvent) => void;
   layout: string;
   scale: number;
+  achievements?: Overview;
 }) {
   const grid = useRef<HTMLDivElement>(null);
   const [window, setWindow] = useState({
@@ -511,6 +550,8 @@ function GameGrid({
       <AnimatePresence mode="popLayout">
         {games.slice(first, last).map((g, i) => {
           const art = artwork[g.id]?.assets;
+          const progress = achievements?.summaries[g.id];
+          const finished = achievements?.preferences.frames && complete(progress);
           const cover =
             layout === "poster"
               ? (art?.grid ?? art?.wide)
@@ -534,6 +575,7 @@ function GameGrid({
             >
               <button
                 className="poster"
+                data-completed={finished}
                 onClick={() => open(g)}
                 onContextMenu={(e) => actions(g, e)}
               >
@@ -559,7 +601,10 @@ function GameGrid({
                 <span>
                   <small>{g.genre}</small>
                   <b>{g.title}</b>
+                  {achievements?.preferences.cardProgress && Boolean(progress?.total) &&
+                    <progress className="ach-card-progress" aria-label="Прогресс достижений" max={100} value={percent(progress)} />}
                 </span>
+                {finished && <img className="ach-cover-mark" src="/brand/symbol.svg" alt="Завершено на 100%" />}
                 <ArrowUpRight />
               </button>
               <button
