@@ -1,0 +1,209 @@
+import { useEffect, useRef } from "react";
+import type { MouseEvent } from "react";
+import {
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  Ellipsis,
+  Expand,
+  Heart,
+  Images,
+  Layers3,
+  Monitor,
+  Play,
+} from "lucide-react";
+import type { Game } from "../lib/platform";
+
+export interface HomeProps {
+  games: Game[];
+  game: Game;
+  widgets: boolean;
+  smooth: boolean;
+  select: (id: string) => void;
+  panorama: () => void;
+  details: () => void;
+  menu: (game: Game, event: MouseEvent) => void;
+  favorites: () => void;
+}
+export function Home({
+  games,
+  game,
+  widgets,
+  smooth,
+  select,
+  panorama,
+  details,
+  menu,
+  favorites,
+}: HomeProps) {
+  const strip = useRef<HTMLDivElement>(null);
+  const index = games.findIndex((g) => g.id === game.id);
+  const favoriteCount = games.filter((g) => g.favorite).length;
+  useEffect(() => {
+    const node = strip.current;
+    node
+      ?.querySelector('[aria-pressed="true"]')
+      ?.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+        behavior: smooth ? "smooth" : "instant",
+      });
+  }, [game.id, smooth]);
+  useEffect(() => {
+    const node = strip.current;
+    function wheel(e: WheelEvent) {
+      if (
+        !node ||
+        Math.abs(e.deltaX) > Math.abs(e.deltaY) ||
+        node.scrollWidth <= node.clientWidth
+      )
+        return;
+      e.preventDefault();
+      node.scrollLeft += e.deltaY;
+    }
+    node?.addEventListener("wheel", wheel, { passive: false });
+    return () => node?.removeEventListener("wheel", wheel);
+  }, []);
+  const step = (offset: number) =>
+    select(games[(index + offset + games.length) % games.length].id);
+  return (
+    <main className="home">
+      <section className="rail" aria-label="Карусель игр">
+        <button
+          className="rail-arrow"
+          aria-label="Предыдущая игра"
+          onClick={() => step(-1)}
+        >
+          <ChevronLeft />
+        </button>
+        <div className="strip" ref={strip}>
+          {games.map((g) => (
+            <button
+              key={g.id}
+              className="tile"
+              aria-pressed={g.id === game.id}
+              onClick={() => select(g.id)}
+              onDoubleClick={details}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  select(g.id);
+                  details();
+                }
+              }}
+              onContextMenu={(e) => menu(g, e)}
+            >
+              <img src={g.cover} alt="" draggable={false} />
+              <b>{g.title}</b>
+              {g.favorite && (
+                <Heart className="tile-heart" fill="currentColor" />
+              )}
+            </button>
+          ))}
+        </div>
+        <button
+          className="rail-arrow"
+          aria-label="Следующая игра"
+          onClick={() => step(1)}
+        >
+          <ChevronRight />
+        </button>
+      </section>
+      <section className="hero-copy" key={game.id}>
+        <div className="genre">
+          <span /> {game.genre}
+        </div>
+        <h1 className={"wordmark " + game.wordmark}>{game.title}</h1>
+        <div className="ornament" aria-hidden="true">
+          <i />◆<i />
+        </div>
+        <p className="hero-desc">{game.description}</p>
+        <div className="hero-actions">
+          <button
+            className="primary demo-play"
+            disabled
+            title="У демо-игры нет исполняемого файла"
+          >
+            <Play fill="currentColor" /> Играть
+          </button>
+          <button
+            className="secondary"
+            onClick={panorama}
+            aria-label="Открыть панораму"
+          >
+            <Expand /> Панорама
+          </button>
+          <button
+            className="secondary more"
+            aria-label="Действия с игрой"
+            onClick={(e) => menu(game, e)}
+          >
+            <Ellipsis />
+          </button>
+        </div>
+        <div className="meta">
+          <span>
+            <Monitor /> Демо · запуск недоступен
+          </span>
+          <span>
+            <Play /> Нет запусков
+          </span>
+        </div>
+      </section>
+      {widgets && (
+        <div className="widgets">
+          <button className="widget fav-widget" onClick={favorites}>
+            <span className="widget-label">
+              <Heart /> Избранное <ArrowUpRight />
+            </span>
+            <span className="widget-body">
+              <span>
+                <strong>{favoriteCount}</strong>
+                <small>из {games.length} игр в библиотеке</small>
+              </span>
+              <span className="mini-covers" aria-hidden="true">
+                {(favoriteCount ? games.filter((g) => g.favorite) : games)
+                  .slice(0, 3)
+                  .map((g) => (
+                    <img key={g.id} src={g.cover} alt="" />
+                  ))}
+              </span>
+            </span>
+          </button>
+          <div className="widget">
+            <span className="widget-label">
+              <Clock3 /> Время в игре
+            </span>
+            <span className="widget-body">
+              <span>
+                <strong>
+                  0 <em>ч</em>
+                </strong>
+                <small>Игровых сессий пока нет</small>
+              </span>
+              <Layers3 className="quiet-icon" />
+            </span>
+          </div>
+          <button className="widget art-widget" onClick={panorama}>
+            <img src={game.cover} alt="" />
+            <span className="widget-label">
+              <Images /> Арт игры <ArrowUpRight />
+            </span>
+            <span className="art-title">{game.subtitle}</span>
+          </button>
+        </div>
+      )}
+      <div className="dots" aria-label="Быстрый выбор игры">
+        {games.map((g) => (
+          <button
+            key={g.id}
+            aria-label={"Выбрать " + g.title}
+            aria-current={g.id === game.id ? "true" : undefined}
+            onClick={() => select(g.id)}
+          />
+        ))}
+      </div>
+    </main>
+  );
+}
