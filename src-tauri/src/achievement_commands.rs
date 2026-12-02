@@ -1,8 +1,8 @@
 use crate::{
     achievement_steam::{self, AccountStatus, AchievementProvider, LocalAccount, Steam},
     achievements::{
-        self, Award, Binding, ConnectionConfig, Custom, Detail, Import, Mode, Preferences,
-        Statistics, Summary,
+        self, AchievementIconSource, Award, Binding, ConnectionConfig, Custom, Detail, Import,
+        Mode, Preferences, Statistics, Summary,
     },
     artwork::{Picture, Slot},
     credentials,
@@ -673,18 +673,20 @@ pub async fn achievement_icon(
     locked: bool,
 ) -> Result<Option<PathBuf>> {
     let state = state.inner().clone();
-    let (app, remote, local) = with_database(state.clone(), move |db| db.icon(id, locked)).await?;
+    let source = with_database(state.clone(), move |db| db.achievement_icon(id, locked)).await?;
     let root = state.directory.join("achievement-assets");
     let safe_name = |file: &str| {
         file.len() == 74
             && file.ends_with("-full.webp")
             && file.as_bytes()[..64].iter().all(|b| b.is_ascii_hexdigit())
     };
-    if let Some(local) = local.filter(|file| safe_name(file)) {
-        return Ok(Some(root.join(local)));
-    }
-    let Some(remote) = remote else {
-        return Ok(None);
+    let (app, remote) = match source {
+        Some(AchievementIconSource::Steam { app, url }) => (app, url),
+        Some(AchievementIconSource::Local(file)) if safe_name(&file) => {
+            let path = root.join(file);
+            return Ok(path.is_file().then_some(path));
+        }
+        _ => return Ok(None),
     };
     let link = achievement_steam::icon_url(app, &remote).ok_or("Иконка Steam недоступна.")?;
     let hash = Sha256::digest(link.as_str().as_bytes())

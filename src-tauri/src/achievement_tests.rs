@@ -1,6 +1,7 @@
 use crate::{
     achievements::{
-        epoch, Binding, ConnectionConfig, Custom, Definition, Import, Mode, PlayerState,
+        epoch, AchievementIconSource, Binding, ConnectionConfig, Custom, Definition, Import, Mode,
+        PlayerState,
     },
     db::{Database, MIGRATION_1, MIGRATION_2, MIGRATION_3, SCHEMA_VERSION},
 };
@@ -82,6 +83,44 @@ fn custom(title: &str) -> Custom {
         category: "Exploration".into(),
         secret: true,
     }
+}
+
+#[test]
+fn achievement_icons_resolve_steam_variants_and_custom_files() {
+    let db = configured(Mode::Manual);
+    let color = "https://shared.steamstatic.com/community_assets/images/apps/1233570/11111111.jpg";
+    let gray = "https://shared.steamstatic.com/community_assets/images/apps/1233570/22222222.jpg";
+    let with_icon = Definition {
+        icon: Some(color.into()),
+        locked_icon: Some(gray.into()),
+        ..definition("SAMPLE")
+    };
+    sync(&db, Some(vec![with_icon, definition("PLAIN")]), None);
+    let detail = db.achievement_detail(GAME).unwrap();
+    let steam = detail.entries[0].id;
+    assert!(detail.entries[0].has_icon);
+    assert!(db
+        .achievement_icon(detail.entries[1].id, false)
+        .unwrap()
+        .is_none());
+    for (locked, expected) in [(false, color), (true, gray)] {
+        assert!(matches!(
+            db.achievement_icon(steam, locked).unwrap(),
+            Some(AchievementIconSource::Steam { app: APP, url }) if url == expected
+        ));
+    }
+    db.mark_achievement(GAME, steam, true, None, false).unwrap();
+    assert!(db.achievement_preview(GAME).unwrap()[0].has_icon);
+    let custom_id = db
+        .custom_achievement(GAME, None, custom("Custom icon"))
+        .unwrap();
+    let local = format!("{}-full.webp", "a".repeat(64));
+    db.set_custom_icon(GAME, custom_id, Some(local.clone()))
+        .unwrap();
+    assert!(matches!(
+        db.achievement_icon(custom_id, false).unwrap(),
+        Some(AchievementIconSource::Local(name)) if name == local
+    ));
 }
 
 #[test]

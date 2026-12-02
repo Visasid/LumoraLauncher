@@ -11,8 +11,8 @@ const dateInput = (time: number | null) => {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 
-export function AchievementIcon({ id, locked = false, available = true, revision = 0 }: {
-  id: number; locked?: boolean; available?: boolean; revision?: number;
+export function AchievementIcon({ id, locked = false, available = true, revision = 0, label = "" }: {
+  id: number; locked?: boolean; available?: boolean; revision?: number; label?: string;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [url, setUrl] = useState<string | null>(null);
@@ -29,7 +29,9 @@ export function AchievementIcon({ id, locked = false, available = true, revision
     observer.observe(ref.current);
     return () => { mounted = false; observer.disconnect(); };
   }, [available, id, locked, revision]);
-  return <span ref={ref} className="ach-icon">{url ? <img src={url} alt="" onError={() => setUrl(null)} /> : <Trophy aria-hidden="true" />}</span>;
+  return <span ref={ref} className="ach-icon" data-locked={locked}>
+    {url ? <img src={url} alt={label} onError={() => setUrl(null)} /> : <Trophy aria-hidden="true" />}
+  </span>;
 }
 
 export function AchievementPanel({ game, prefs, revision, close }: {

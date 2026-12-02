@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
       year: "", accent: "#c4b5fd", hero: "/art/rpg.webp", cover: "/art/rpg-cover.webp", favorite: false, wordmark: "local", chapter: "" };
     const other = { ...game, id: "other", title: "Финал" };
     const summary = { total: 1500, earned: 0, widget: true, officialTotal: 1500, officialEarned: 0, customized: false, completedAt: null };
-    const done = { ...summary, total: 2, earned: 2, officialEarned: 2, officialTotal: 2 };
+    const done = { ...summary, total: 3, earned: 3, officialEarned: 3, officialTotal: 3 };
     const binding = { appId: 123, mode: "manual", autoMinutes: null, widget: true, spoilers: null };
     const entries = Array.from({ length: summary.total }, (_, index) => ({
       id: index + 1, title: index === 0 ? "Имя спойлера" : "Задача " + index, description: index === 0 ? "Скрытый текст" : "",
@@ -23,14 +23,20 @@ test.beforeEach(async ({ page }) => {
       isTauri: true,
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: "main" } }, transformCallback: () => 1,
-        invoke: async (command: string, args?: { value: typeof preferences }) => {
+        convertFileSrc: (path: string) => path,
+        invoke: async (command: string, args?: { value?: typeof preferences; game?: string; id?: number }) => {
           if (command === "bootstrap") return { games: [game, other], selectedId: game.id, settings, artwork: {},
             library: { entries: {}, collections: [], sessions: [], totalSeconds: 0, sessionCount: 0, totals: {}, pinned: [], hidden: [] } };
           if (command === "achievement_overview") return { preferences, summaries: { local: summary, other: done } };
           if (command === "achievement_detail") return { binding, summary, entries,
             sync: { schemaAt: null, rarityAt: null, progressAt: null, attemptAt: null, error: null } };
-          if (command === "achievement_preview") return [];
-          if (command === "achievement_preferences" && args) {
+          if (command === "achievement_preview") return args?.game === other.id ? [
+            { id: 1, title: "Первая иконка", hasIcon: true, rarity: 0.4 },
+            { id: 2, title: "Вторая иконка", hasIcon: true, rarity: 4 },
+            { id: 3, title: "Третья иконка", hasIcon: true, rarity: 13 },
+          ] : [];
+          if (command === "achievement_icon") return args?.id ? "/brand/symbol.svg" : null;
+          if (command === "achievement_preferences" && args?.value) {
             Object.assign(preferences, args.value);
             return;
           }
@@ -45,6 +51,27 @@ test.beforeEach(async ({ page }) => {
       },
     });
   });
+});
+
+test("the home widget displays unlocked achievement artwork and progress at minimum window size", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.goto("/");
+  await page.locator(".tile").filter({ hasText: "Финал" }).click();
+  const widget = page.locator(".ach-widget");
+  await expect(widget).toHaveAttribute("data-completed", "true");
+  const icons = widget.getByRole("img");
+  await expect(icons).toHaveCount(3);
+  await expect(widget.getByAltText("Первая иконка").locator("../..")).toHaveAttribute("data-rarity", "4");
+  expect(await icons.evaluateAll(images => images.every(img => (img as HTMLImageElement).naturalWidth > 0))).toBe(true);
+  const progress = widget.getByRole("progressbar", { name: "Прогресс достижений" });
+  await expect(progress).toHaveAttribute("value", "3");
+  await expect(progress).toHaveAttribute("max", "3");
+  const layout = await widget.evaluate(node => ({
+    clipped: node.scrollWidth > node.clientWidth,
+    bottom: node.getBoundingClientRect().bottom,
+  }));
+  expect(layout.clipped).toBe(false);
+  expect(layout.bottom).toBeLessThanOrEqual(640);
 });
 
 test("achievements shelter spoilers, virtualize a large catalog, and filter completed games", async ({ page }) => {

@@ -204,6 +204,10 @@ pub struct Preview {
     pub has_icon: bool,
     pub rarity: Option<f64>,
 }
+pub enum AchievementIconSource {
+    Local(String),
+    Steam { app: u32, url: String },
+}
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Award {
@@ -381,7 +385,7 @@ impl Database {
     }
     pub fn achievement_preview(&self, game: &str) -> Result<Vec<Preview>> {
         let account = self.steam_connection()?.account;
-        let mut query=self.connection.prepare(&format!("{ROWS} SELECT id,title,icon IS NOT NULL OR local_icon IS NOT NULL,rarity
+        let mut query=self.connection.prepare(&format!("{ROWS} SELECT id,title,coalesce(local_icon,icon,locked_icon) IS NOT NULL,rarity
             FROM marks WHERE earned AND excluded=0 ORDER BY earned_at DESC,coalesce(rarity,101),id DESC LIMIT 3")).map_err(text_error)?;
         let rows = query
             .query_map(params![account, game], |r| {
@@ -603,9 +607,22 @@ impl Database {
         }
         Ok(())
     }
-    pub fn icon(&self, id: i64, locked: bool) -> Result<(u32, Option<String>, Option<String>)> {
-        self.connection.query_row("SELECT external_app,local_icon,CASE WHEN ?2 THEN locked_icon ELSE icon END FROM achievements WHERE id=?1",
-            params![id,locked],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(text_error)
+    pub fn achievement_icon(&self, id: i64, locked: bool) -> Result<Option<AchievementIconSource>> {
+        self.connection
+            .query_row(
+                "SELECT external_app, local_icon, CASE WHEN ?2 THEN coalesce(locked_icon,icon)
+             ELSE coalesce(icon,locked_icon) END FROM achievements WHERE id=?1",
+                params![id, locked],
+                |row| {
+                    if let Some(name) = row.get(1)? {
+                        return Ok(Some(AchievementIconSource::Local(name)));
+                    }
+                    let app = row.get(0)?;
+                    let url: Option<String> = row.get(2)?;
+                    Ok(url.map(|url| AchievementIconSource::Steam { app, url }))
+                },
+            )
+            .map_err(text_error)
     }
     pub fn recalculate_after_account_change(&self) -> Result<()> {
         let account = self.steam_connection()?.account;

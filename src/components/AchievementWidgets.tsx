@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUpRight, Trophy } from "lucide-react";
+import { ArrowUpRight, Medal, Trophy } from "lucide-react";
 import { achievements, complete, displayDate, methodLabels, percent, rarityLabels, rarityRank } from "../lib/achievements";
 import type { Award, Overview, Preferences, Statistics, Summary } from "../lib/achievements";
 import type { Game } from "../lib/platform";
@@ -16,16 +16,37 @@ export function AchievementWidget({ summary, gameId, revision, showRarity, open 
     else setIcons([]);
     return () => { mounted = false; };
   }, [gameId, revision, summary?.earned]);
-  return <button className="widget ach-widget" onClick={open}>
-    <span className="widget-label"><Trophy /> Достижения <ArrowUpRight /></span>
-    <span className="widget-body"><span><strong>{summary?.earned ?? 0} / {summary?.total ?? 0}</strong>
-      <small>{complete(summary) ? "100% · завершена" : summary?.total ? percent(summary) + "% выполнено" : "Импортировать или создать"}</small>
-    </span>{icons.length > 0 && <span className="ach-widget-icons">
-      {icons.map(icon => <span key={icon.id} title={icon.title} data-rarity={showRarity ? rarityRank(icon.rarity) : -1}>
-        <AchievementIcon id={icon.id} available={icon.hasIcon} revision={revision} />
-      </span>)}
-    </span>}<progress aria-label="Прогресс достижений" max={100} value={percent(summary)} /></span>
-  </button>;
+  const earned = summary?.earned ?? 0;
+  const total = summary?.total ?? 0;
+  const completed = complete(summary);
+  return (
+    <button className="widget ach-widget" data-completed={completed} onClick={open}>
+      <span className="widget-label">
+        <Trophy className="ach-widget-trophy" /> Достижения <ArrowUpRight />
+      </span>
+      <span className="ach-widget-main">
+        <span className="ach-widget-count"><strong>{earned}</strong> <span>/ {total}</span></span>
+        {icons.length ? (
+          <span className="ach-widget-icons">
+            {icons.map(icon => {
+              const rank = showRarity ? rarityRank(icon.rarity) : -1;
+              const caption = rank < 0 ? icon.title : icon.title + " · " + rarityLabels[rank];
+              return (
+                <span key={icon.id} title={caption} data-rarity={rank}>
+                  <AchievementIcon id={icon.id} available={icon.hasIcon} revision={revision} label={icon.title} />
+                </span>
+              );
+            })}
+          </span>
+        ) : <Medal className="ach-widget-empty" aria-hidden="true" />}
+      </span>
+      <span className="ach-widget-footer">
+        <span>{completed ? "Полностью завершена" : total ? "Получено" : "Импортировать или создать"}</span>
+        {total > 0 && <strong>{percent(summary)}%</strong>}
+        <progress aria-label="Прогресс достижений" max={total || 1} value={earned} />
+      </span>
+    </button>
+  );
 }
 
 export function AchievementStatistics({ overview, games, revision, open }: {
