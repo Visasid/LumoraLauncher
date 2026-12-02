@@ -234,3 +234,179 @@ test("large library keeps only visible cards mounted", async ({ page }) => {
   await expect(page.locator(".poster").last()).toContainText("Игра 1199");
   expect(await page.locator(".poster").count()).toBeLessThan(90);
 });
+
+test("artwork studio disambiguates SteamGridDB matches and saves without exposing a key", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const settings = {
+      startup: "off",
+      reducedMotion: false,
+      transitions: true,
+      adaptiveColors: true,
+      glass: true,
+      showWidgets: false,
+      startupSound: false,
+      uiScale: 100,
+      coverMotion: "selected",
+    };
+    let artwork: Record<
+      string,
+      { matchId: number; assets: Record<string, unknown> }
+    > = {};
+    let searchFor = "";
+    let keySaved = false;
+    const cancelled: string[] = [];
+    Object.assign(window, {
+      isTauri: true,
+      artCalls: {
+        get searchFor() {
+          return searchFor;
+        },
+        get keySaved() {
+          return keySaved;
+        },
+        cancelled,
+      },
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: "main" } },
+        transformCallback: () => 1,
+        convertFileSrc: () => "/art/rpg-cover.webp",
+        invoke: async (command: string, args: Record<string, unknown> = {}) => {
+          if (command === "bootstrap")
+            return {
+              games: [
+                {
+                  id: "local",
+                  title: "Half-Life",
+                  subtitle: "",
+                  description: "",
+                  genre: "",
+                  year: "",
+                  accent: "#c4b5fd",
+                  hero: "/art/rpg.webp",
+                  cover: "/art/rpg-cover.webp",
+                  favorite: false,
+                  wordmark: "local",
+                  chapter: "",
+                },
+              ],
+              settings,
+              selectedId: "local",
+              artwork,
+              library: {
+                entries: {},
+                collections: [],
+                sessions: [],
+                totals: {},
+                pinned: [],
+                hidden: [],
+                totalSeconds: 0,
+                sessionCount: 0,
+              },
+            };
+          if (command === "plugin:path|resolve_directory")
+            return "C:\\fixture-data";
+          if (command === "art_key_status") return false;
+          if (command === "art_set_key") {
+            keySaved = typeof args.key === "string";
+            return;
+          }
+          if (command === "art_search") {
+            searchFor = String(args.query);
+            return [
+              { id: 14, name: "Half-Life: Source", verified: true },
+              { id: 22, name: "Half-Life 2", verified: true },
+            ];
+          }
+          if (command === "art_cancel") {
+            cancelled.push(String(args.ticket));
+            return;
+          }
+          if (command === "art_bind") {
+            artwork = { local: { assets: {}, matchId: Number(args.game) } };
+            return artwork;
+          }
+          if (command === "art_gallery")
+            return {
+              hasMore: false,
+              choices: [
+                {
+                  token: "asset-ticket",
+                  id: 42,
+                  preview: "/art/space-cover.webp",
+                  width: 600,
+                  height: 900,
+                  mime: "image/webp",
+                  credit: "Авторы теста",
+                },
+              ],
+            };
+          if (command === "art_apply") {
+            if (args.token !== "asset-ticket") throw Error("Wrong token");
+            const hash = "a".repeat(64);
+            artwork = {
+              local: {
+                ...artwork.local,
+                assets: {
+                  grid: {
+                    provider: "steamgriddb",
+                    providerId: "42",
+                    file: hash + "-full.webp",
+                    thumbnail: hash + "-thumb.webp",
+                    animation: null,
+                    credit: "Авторы теста",
+                  },
+                },
+              },
+            };
+            return artwork;
+          }
+          return 1;
+        },
+      },
+    });
+  });
+  await page.goto("/");
+  await expect(page.locator(".boot")).toHaveCount(0);
+  await page.getByRole("button", { name: "Действия с игрой" }).click();
+  await page.getByRole("button", { name: "Оформление", exact: true }).click();
+  await expect(
+    page.getByText("Для поиска в каталоге укажите ваш ключ SteamGridDB."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Открыть настройки" }).click();
+  await page
+    .getByLabel("Ключ API SteamGridDB")
+    .fill("fixture-not-an-actual-key-value");
+  await page.getByRole("button", { name: "Сохранить ключ" }).click();
+  await expect(page.getByLabel("Ключ API SteamGridDB")).toHaveValue("");
+  await page.getByRole("button", { name: "Главная", exact: true }).click();
+  await page.getByRole("button", { name: "Действия с игрой" }).click();
+  await page.getByRole("button", { name: "Оформление", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Оформление игры" });
+  await editor.getByLabel("Поиск игры в SteamGridDB").fill("Half-Life 2");
+  await expect(
+    editor.getByRole("button", { name: /Half-Life: Source/ }),
+  ).toBeVisible();
+  await editor.getByRole("button", { name: /Half-Life 2/ }).click();
+  await editor.getByRole("button", { name: /600 × 900/ }).click();
+  await expect(
+    editor.getByText("Изображение сохранено и доступно офлайн."),
+  ).toBeVisible();
+  await expect(editor.getByText("Автор: Авторы теста")).toBeVisible();
+  const calls = await page.evaluate(
+    () =>
+      (
+        window as Window & {
+          artCalls: {
+            searchFor: string;
+            keySaved: boolean;
+            cancelled: string[];
+          };
+        }
+      ).artCalls,
+  );
+  expect(calls.searchFor).toBe("Half-Life 2");
+  expect(calls.keySaved).toBe(true);
+  expect(calls.cancelled.length).toBeGreaterThan(0);
+});

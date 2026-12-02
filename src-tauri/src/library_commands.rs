@@ -174,12 +174,28 @@ fn restore_copy(db: &Database, path: &std::path::Path) -> Result<Bootstrap> {
             .map_err(text_error)?;
     let mut staged = rusqlite::Connection::open_in_memory().map_err(text_error)?;
     copy(&source, &mut staged)?;
-    let candidate = Database { connection: staged };
-    let version: i64 = candidate
-        .connection
+    let version: i64 = staged
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(text_error)?;
-    if version != 2 || schema(&candidate.connection)? != schema(&db.connection)? {
+    if version == 2 {
+        let expected = rusqlite::Connection::open_in_memory().map_err(text_error)?;
+        expected
+            .execute_batch(crate::db::MIGRATION_1)
+            .map_err(text_error)?;
+        expected
+            .execute_batch(crate::db::MIGRATION_2)
+            .map_err(text_error)?;
+        if schema(&staged)? != schema(&expected)? {
+            return Err("Формат копии библиотеки не поддерживается.".into());
+        }
+        staged
+            .execute_batch(crate::db::MIGRATION_3)
+            .map_err(text_error)?;
+    }
+    let candidate = Database { connection: staged };
+    if !(2..=crate::db::SCHEMA_VERSION).contains(&version)
+        || schema(&candidate.connection)? != schema(&db.connection)?
+    {
         return Err("Формат копии библиотеки не поддерживается.".into());
     }
     let valid: String = candidate

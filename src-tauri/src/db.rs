@@ -32,6 +32,8 @@ pub struct Settings {
     pub show_widgets: bool,
     #[serde(default = "sound_enabled")]
     pub startup_sound: bool,
+    #[serde(default)]
+    pub cover_motion: CoverMotion,
     pub ui_scale: u16,
 }
 
@@ -41,6 +43,15 @@ pub enum StartupMode {
     Full,
     Fast,
     Off,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum CoverMotion {
+    Off,
+    #[default]
+    Selected,
+    Visible,
 }
 
 fn sound_enabled() -> bool {
@@ -57,6 +68,7 @@ impl Default for Settings {
             glass: true,
             show_widgets: true,
             startup_sound: true,
+            cover_motion: CoverMotion::Selected,
             ui_scale: 100,
         }
     }
@@ -78,7 +90,13 @@ pub struct Bootstrap {
     pub settings: Settings,
     pub selected_id: String,
     pub library: crate::library::Library,
+    pub artwork: crate::artwork::ArtworkIndex,
 }
+
+pub(crate) const SCHEMA_VERSION: i64 = 3;
+pub(crate) const MIGRATION_1: &str = include_str!("../migrations/001_initial.sql");
+pub(crate) const MIGRATION_2: &str = include_str!("../migrations/002_library.sql");
+pub(crate) const MIGRATION_3: &str = include_str!("../migrations/003_artwork.sql");
 
 pub struct Database {
     pub connection: Connection,
@@ -100,13 +118,13 @@ impl Database {
         let version: i64 = connection
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(|e| e.to_string())?;
-        if version > 2 {
+        if version > SCHEMA_VERSION {
             return Err("База создана более новой версией Lumora. Обновите приложение.".into());
         }
         if version < 1 {
             let transaction = connection.transaction().map_err(|e| e.to_string())?;
             transaction
-                .execute_batch(include_str!("../migrations/001_initial.sql"))
+                .execute_batch(MIGRATION_1)
                 .map_err(|e| e.to_string())?;
             let games: Vec<Game> =
                 serde_json::from_str(include_str!("../../src/lib/demo-library.json"))
@@ -121,7 +139,14 @@ impl Database {
         if version < 2 {
             let transaction = connection.transaction().map_err(|e| e.to_string())?;
             transaction
-                .execute_batch(include_str!("../migrations/002_library.sql"))
+                .execute_batch(MIGRATION_2)
+                .map_err(|e| e.to_string())?;
+            transaction.commit().map_err(|e| e.to_string())?;
+        }
+        if version < 3 {
+            let transaction = connection.transaction().map_err(|e| e.to_string())?;
+            transaction
+                .execute_batch(MIGRATION_3)
                 .map_err(|e| e.to_string())?;
             transaction.commit().map_err(|e| e.to_string())?;
         }
@@ -155,6 +180,7 @@ impl Database {
             settings,
             selected_id,
             library: self.library()?,
+            artwork: self.artwork()?,
         })
     }
 
@@ -194,7 +220,7 @@ impl Database {
         Ok(())
     }
 
-    fn require_game(&self, id: &str) -> Result<()> {
+    pub(crate) fn require_game(&self, id: &str) -> Result<()> {
         if id.is_empty() || id.len() > 128 {
             return Err("Некорректный идентификатор игры.".into());
         }
@@ -237,7 +263,7 @@ mod tests {
             .connection
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, SCHEMA_VERSION);
     }
     #[test]
     fn selection_favorites_and_settings_survive_reopen() {

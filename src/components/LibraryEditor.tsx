@@ -18,10 +18,12 @@ export function EditorDialog({
   name,
   close,
   children,
+  className,
 }: {
   name: string;
   close: () => void;
   children: React.ReactNode;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -29,7 +31,7 @@ export function EditorDialog({
   }, []);
   return (
     <dialog
-      className="editor-dialog"
+      className={"editor-dialog " + (className ?? "")}
       ref={ref}
       aria-label={name}
       onCancel={close}

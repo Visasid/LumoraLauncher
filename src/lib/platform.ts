@@ -2,6 +2,8 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import catalog from "./demo-library.json";
+import { initializeArtwork } from "./artwork";
+import type { ArtworkIndex } from "./artwork";
 
 export type Game = (typeof catalog)[number];
 export type Startup = "full" | "fast" | "off";
@@ -13,6 +15,7 @@ export interface Settings {
   glass: boolean;
   showWidgets: boolean;
   startupSound: boolean;
+  coverMotion: "off" | "selected" | "visible";
   uiScale: number;
 }
 export interface Snapshot {
@@ -20,6 +23,7 @@ export interface Snapshot {
   settings: Settings;
   selectedId: string;
   library: Library;
+  artwork: ArtworkIndex;
 }
 export interface GameInput {
   title: string;
@@ -103,6 +107,7 @@ export const defaults: Settings = {
   glass: true,
   showWidgets: true,
   startupSound: true,
+  coverMotion: "selected",
   uiScale: 100,
 };
 export const desktop = isTauri();
@@ -113,6 +118,7 @@ export const demo = (): Snapshot => ({
   settings: { ...defaults },
   selectedId: catalog[0].id,
   library: emptyLibrary(),
+  artwork: {},
 });
 
 function preview(): Snapshot {
@@ -128,7 +134,12 @@ function preview(): Snapshot {
 }
 
 export async function loadLibrary(): Promise<Snapshot> {
-  return desktop ? invoke<Snapshot>("bootstrap") : preview();
+  if (!desktop) return preview();
+  const [state] = await Promise.all([
+    invoke<Snapshot>("bootstrap"),
+    initializeArtwork(),
+  ]);
+  return { ...state, artwork: state.artwork ?? {} };
 }
 type Edit =
   | { kind: "select"; id: string }

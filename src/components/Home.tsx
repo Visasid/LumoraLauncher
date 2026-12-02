@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import {
   ArrowUpRight,
@@ -15,9 +15,15 @@ import {
 } from "lucide-react";
 import type { Game } from "../lib/platform";
 import { playTime } from "../lib/platform";
+import { artUrl } from "../lib/artwork";
+import type { ArtworkIndex } from "../lib/artwork";
+import type { Settings } from "../lib/platform";
+import { ArtImage } from "./ArtImage";
 
 export interface HomeProps {
   games: Game[];
+  artwork: ArtworkIndex;
+  coverMotion: Settings["coverMotion"];
   game: Game;
   widgets: boolean;
   smooth: boolean;
@@ -33,6 +39,8 @@ export interface HomeProps {
 }
 export function Home({
   games,
+  artwork,
+  coverMotion,
   game,
   widgets,
   smooth,
@@ -48,6 +56,9 @@ export function Home({
 }: HomeProps) {
   const strip = useRef<HTMLDivElement>(null);
   const index = games.findIndex((g) => g.id === game.id);
+  const art = artwork[game.id]?.assets;
+  const [invalidLogo, setInvalidLogo] = useState("");
+  const logo = artUrl(art?.logo?.file);
   const favoriteCount = games.filter((g) => g.favorite).length;
   useEffect(() => {
     const node = strip.current;
@@ -85,29 +96,51 @@ export function Home({
           <ChevronLeft />
         </button>
         <div className="strip" ref={strip}>
-          {games.map((g) => (
-            <button
-              key={g.id}
-              className="tile"
-              aria-pressed={g.id === game.id}
-              onClick={() => select(g.id)}
-              onDoubleClick={() => details(g)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  select(g.id);
-                  details(g);
-                }
-              }}
-              onContextMenu={(e) => menu(g, e)}
-            >
-              <img src={g.cover} alt="" draggable={false} />
-              <b>{g.title}</b>
-              {g.favorite && (
-                <Heart className="tile-heart" fill="currentColor" />
-              )}
-            </button>
-          ))}
+          {games.map((g) => {
+            const art = artwork[g.id]?.assets;
+            const cover = art?.wide ?? art?.grid;
+            return (
+              <button
+                key={g.id}
+                className="tile"
+                aria-pressed={g.id === game.id}
+                onClick={() => select(g.id)}
+                onDoubleClick={() => details(g)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    select(g.id);
+                    details(g);
+                  }
+                }}
+                onContextMenu={(e) => menu(g, e)}
+              >
+                <ArtImage
+                  still={artUrl(cover?.thumbnail)}
+                  motion={artUrl(cover?.animation)}
+                  fallback={g.cover}
+                  animateCover={
+                    coverMotion === "visible" ||
+                    (coverMotion === "selected" && g.id === game.id)
+                  }
+                  alt=""
+                  draggable={false}
+                />
+                {art?.icon && (
+                  <img
+                    className="art-card-icon"
+                    src={artUrl(art.icon.thumbnail)}
+                    alt=""
+                    onError={(e) => (e.currentTarget.hidden = true)}
+                  />
+                )}
+                <b>{g.title}</b>
+                {g.favorite && (
+                  <Heart className="tile-heart" fill="currentColor" />
+                )}
+              </button>
+            );
+          })}
         </div>
         <button
           className="rail-arrow"
@@ -121,7 +154,18 @@ export function Home({
         <div className="genre">
           <span /> {game.genre}
         </div>
-        <h1 className={"wordmark " + game.wordmark}>{game.title}</h1>
+        <h1 className={"wordmark " + game.wordmark}>
+          {logo && logo !== invalidLogo ? (
+            <img
+              className="game-logo"
+              src={logo}
+              alt={game.title}
+              onError={() => setInvalidLogo(logo)}
+            />
+          ) : (
+            game.title
+          )}
+        </h1>
         <div className="ornament" aria-hidden="true">
           <i />◆<i />
         </div>
@@ -175,7 +219,17 @@ export function Home({
                 {(favoriteCount ? games.filter((g) => g.favorite) : games)
                   .slice(0, 3)
                   .map((g) => (
-                    <img key={g.id} src={g.cover} alt="" />
+                    <ArtImage
+                      key={g.id}
+                      still={artUrl(
+                        (
+                          artwork[g.id]?.assets.wide ??
+                          artwork[g.id]?.assets.grid
+                        )?.thumbnail,
+                      )}
+                      fallback={g.cover}
+                      alt=""
+                    />
                   ))}
               </span>
             </span>
@@ -197,7 +251,11 @@ export function Home({
             </span>
           </div>
           <button className="widget art-widget" onClick={panorama}>
-            <img src={game.cover} alt="" />
+            <ArtImage
+              still={artUrl(art?.hero?.thumbnail)}
+              fallback={game.cover}
+              alt=""
+            />
             <span className="widget-label">
               <Images /> Арт игры <ArrowUpRight />
             </span>

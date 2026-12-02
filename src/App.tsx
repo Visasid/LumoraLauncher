@@ -18,6 +18,7 @@ import {
   FolderHeart,
   Heart,
   House,
+  Images,
   LibraryBig,
   Maximize2,
   Minus,
@@ -36,6 +37,11 @@ import { Boot } from "./components/Boot";
 import { Home } from "./components/Home";
 import { SettingsView } from "./components/SettingsView";
 import { Browse } from "./components/Browse";
+import { ArtworkStudio } from "./components/ArtworkStudio";
+import { ArtworkSettings } from "./components/ArtworkSettings";
+import { ArtImage } from "./components/ArtImage";
+import { artKeyStatus, artUrl } from "./lib/artwork";
+import type { ArtworkIndex } from "./lib/artwork";
 import {
   blankGame,
   CollectionEditor,
@@ -101,6 +107,8 @@ export function App() {
   } | null>(null);
   const [feedback, setFeedback] = useState("");
   const [launching, setLaunching] = useState<string | null>(null);
+  const [artId, setArtId] = useState<string | null>(null);
+  const [hasArtKey, setHasArtKey] = useState(false);
   const canManage = desktop && !offline && ready;
   const slot = useRef<HTMLSpanElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -116,6 +124,10 @@ export function App() {
     visibleGames.find((g) => g.id === data.selectedId) ??
     visibleGames[0] ??
     demo().games[0];
+  const artworkGame = data.games.find((g) => g.id === artId);
+  const media = data.artwork[game.id]?.assets;
+  const customHero = artUrl(media?.hero?.file);
+  const hero = customHero && customHero !== badHero ? customHero : game.hero;
   const active = new Set(
     data.library.sessions
       .filter((s) => s.status === "active")
@@ -124,6 +136,21 @@ export function App() {
   const settings = data.settings;
   const reduced = Boolean(systemReduced || settings.reducedMotion);
   const smooth = !reduced && settings.transitions;
+  const coverMotion = reduced ? "off" : settings.coverMotion;
+  const changeArtwork = (artwork: ArtworkIndex) =>
+    setData((current) => ({ ...current, artwork }));
+  useEffect(() => {
+    if (!canManage) return;
+    let active = true;
+    void artKeyStatus()
+      .then((hasKey) => {
+        if (active) setHasArtKey(hasKey);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [canManage]);
   const endBoot = useCallback(() => {
     setBoot(false);
     sessionStorage.setItem("lumora.boot", "1");
@@ -148,7 +175,17 @@ export function App() {
         await withDeadline(
           warmArt(
             initial
-              ? [initial.hero, ...state.games.slice(0, 12).map((g) => g.cover)]
+              ? [
+                  artUrl(state.artwork[initial.id]?.assets?.hero?.file) ??
+                    initial.hero,
+                  ...state.games
+                    .slice(0, 12)
+                    .map(
+                      (g) =>
+                        artUrl(state.artwork[g.id]?.assets?.wide?.thumbnail) ??
+                        g.cover,
+                    ),
+                ]
               : [],
           ),
           2200,
@@ -301,13 +338,13 @@ export function App() {
       x: Math.max(6, Math.min(e.clientX, innerWidth - 248)),
       y: Math.max(
         6,
-        Math.min(e.clientY, innerHeight - (canManage ? 280 : 150)),
+        Math.min(e.clientY, innerHeight - (canManage ? 340 : 150)),
       ),
     });
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (editor || collectionEditor || confirm) return;
+      if (editor || collectionEditor || confirm || artId) return;
       if (boot) {
         if (ready && ["Escape", "Enter", " "].includes(e.key)) {
           e.preventDefault();
@@ -379,12 +416,12 @@ export function App() {
     >
       <div className="backdrop" aria-hidden="true">
         <AnimatePresence initial={false}>
-          {page === "home" && homeGames.length > 0 && badHero !== game.hero && (
+          {page === "home" && homeGames.length > 0 && badHero !== hero && (
             <motion.img
-              key={game.hero}
-              src={game.hero}
+              key={hero}
+              src={hero}
               alt=""
-              onError={() => setBadHero(game.hero)}
+              onError={() => setBadHero(hero)}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -470,6 +507,8 @@ export function App() {
         homeGames.length ? (
           <Home
             games={homeGames}
+            artwork={data.artwork}
+            coverMotion={coverMotion}
             game={game}
             widgets={settings.showWidgets}
             smooth={smooth}
@@ -502,6 +541,16 @@ export function App() {
           }}
         >
           {canManage && (
+            <ArtworkSettings
+              hasKey={hasArtKey}
+              changeKey={setHasArtKey}
+              coverMotion={settings.coverMotion}
+              changeMotion={(value) =>
+                changeSettings({ ...settings, coverMotion: value })
+              }
+            />
+          )}
+          {canManage && (
             <div className="settings-panel backup-panel">
               <h2>Резервная копия библиотеки</h2>
               <div className="backup-tools">
@@ -531,6 +580,9 @@ export function App() {
       ) : (
         <Browse
           section={page}
+          artwork={data.artwork}
+          coverMotion={coverMotion}
+          selectedId={data.selectedId}
           games={data.games}
           query={query}
           favoritesOnly={onlyFav}
@@ -571,6 +623,16 @@ export function App() {
             onClick={() => setMenu(null)}
           />
           <div className="action-menu" style={{ left: menu.x, top: menu.y }}>
+            {canManage && (
+              <button
+                onClick={() => {
+                  setMenu(null);
+                  setArtId(currentMenu.id);
+                }}
+              >
+                <Images /> Оформление
+              </button>
+            )}
             <button autoFocus onClick={() => favorite(currentMenu)}>
               {currentMenu.favorite ? <Check /> : <Heart />}
               {currentMenu.favorite ? "Убрать из избранного" : "В избранное"}
@@ -685,7 +747,11 @@ export function App() {
             </button>
             {overlay === "art" ? (
               <>
-                <img src={game.hero} alt={game.subtitle} />
+                <ArtImage
+                  still={customHero}
+                  fallback={game.hero}
+                  alt={game.subtitle}
+                />
                 <div className="art-caption">
                   <small>{game.title}</small>
                   <h2>{game.subtitle}</h2>
@@ -728,12 +794,30 @@ export function App() {
           close={() => setEditor(null)}
           load={pickGame}
           save={async (game) => {
-            setData(
-              await changeLibrary({ type: "saveGame", id: editor.id, game }),
-            );
+            const updated = await changeLibrary({
+              type: "saveGame",
+              id: editor.id,
+              game,
+            });
+            setData(updated);
             setEditor(null);
             navigate("library");
+            if (!editor.id && hasArtKey) setArtId(updated.selectedId);
           }}
+        />
+      )}
+      {artworkGame && (
+        <ArtworkStudio
+          key={artworkGame.id}
+          game={artworkGame}
+          artwork={data.artwork}
+          hasKey={hasArtKey}
+          close={() => setArtId(null)}
+          settings={() => {
+            setArtId(null);
+            navigate("settings");
+          }}
+          update={changeArtwork}
         />
       )}
       {collectionEditor && (

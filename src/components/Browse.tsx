@@ -13,9 +13,16 @@ import {
 } from "lucide-react";
 import { appDate, playTime } from "../lib/platform";
 import type { Collection, Game, Library } from "../lib/platform";
+import type { Settings } from "../lib/platform";
+import { artUrl } from "../lib/artwork";
+import type { ArtworkIndex } from "../lib/artwork";
+import { ArtImage } from "./ArtImage";
 
 interface Props {
   section: "library" | "collections" | "stats";
+  artwork: ArtworkIndex;
+  selectedId: string;
+  coverMotion: Settings["coverMotion"];
   games: Game[];
   library: Library;
   query: string;
@@ -33,6 +40,9 @@ interface Props {
 
 export function Browse({
   section,
+  artwork,
+  selectedId,
+  coverMotion,
   games,
   library,
   query,
@@ -355,6 +365,9 @@ export function Browse({
       )}
       <GameGrid
         games={filtered}
+        artwork={artwork}
+        selectedId={selectedId}
+        coverMotion={coverMotion}
         smooth={smooth}
         open={open}
         favorite={favorite}
@@ -380,6 +393,9 @@ export function Browse({
 
 function GameGrid({
   games,
+  artwork,
+  selectedId,
+  coverMotion,
   smooth,
   open,
   favorite,
@@ -388,6 +404,9 @@ function GameGrid({
   scale,
 }: {
   games: Game[];
+  artwork: ArtworkIndex;
+  selectedId: string;
+  coverMotion: Settings["coverMotion"];
   smooth: boolean;
   open: (g: Game) => void;
   favorite: (g: Game) => void;
@@ -490,45 +509,70 @@ function GameGrid({
       }
     >
       <AnimatePresence mode="popLayout">
-        {games.slice(first, last).map((g, i) => (
-          <motion.article
-            key={g.id}
-            layout={animated ? "position" : false}
-            initial={animated ? { opacity: 0, y: 10, scale: 0.985 } : false}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={animated ? { opacity: 0, scale: 0.98 } : undefined}
-            transition={
-              animated
-                ? {
-                    duration: 0.21,
-                    delay: Math.min(i, 7) * 0.022,
-                    layout: { duration: 0.24 },
+        {games.slice(first, last).map((g, i) => {
+          const art = artwork[g.id]?.assets;
+          const cover =
+            layout === "poster"
+              ? (art?.grid ?? art?.wide)
+              : (art?.wide ?? art?.grid);
+          return (
+            <motion.article
+              key={g.id}
+              layout={animated ? "position" : false}
+              initial={animated ? { opacity: 0, y: 10, scale: 0.985 } : false}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={animated ? { opacity: 0, scale: 0.98 } : undefined}
+              transition={
+                animated
+                  ? {
+                      duration: 0.21,
+                      delay: Math.min(i, 7) * 0.022,
+                      layout: { duration: 0.24 },
+                    }
+                  : { duration: 0 }
+              }
+            >
+              <button
+                className="poster"
+                onClick={() => open(g)}
+                onContextMenu={(e) => actions(g, e)}
+              >
+                <ArtImage
+                  loading="lazy"
+                  still={artUrl(cover?.thumbnail)}
+                  motion={artUrl(cover?.animation)}
+                  fallback={g.hero}
+                  animateCover={
+                    coverMotion === "visible" ||
+                    (coverMotion === "selected" && g.id === selectedId)
                   }
-                : { duration: 0 }
-            }
-          >
-            <button
-              className="poster"
-              onClick={() => open(g)}
-              onContextMenu={(e) => actions(g, e)}
-            >
-              <img loading="lazy" src={g.hero} alt="" />
-              <span>
-                <small>{g.genre}</small>
-                <b>{g.title}</b>
-              </span>
-              <ArrowUpRight />
-            </button>
-            <button
-              className="fav"
-              aria-label={"Избранное: " + g.title}
-              aria-pressed={g.favorite}
-              onClick={() => favorite(g)}
-            >
-              <Heart fill={g.favorite ? "currentColor" : "none"} />
-            </button>
-          </motion.article>
-        ))}
+                  alt=""
+                />
+                {art?.icon && (
+                  <img
+                    className="art-card-icon"
+                    src={artUrl(art.icon.thumbnail)}
+                    alt=""
+                    onError={(e) => (e.currentTarget.hidden = true)}
+                  />
+                )}
+                <span>
+                  <small>{g.genre}</small>
+                  <b>{g.title}</b>
+                </span>
+                <ArrowUpRight />
+              </button>
+              <button
+                className="fav"
+                aria-label={"Избранное: " + g.title}
+                aria-pressed={g.favorite}
+                onClick={() => favorite(g)}
+              >
+                <Heart fill={g.favorite ? "currentColor" : "none"} />
+              </button>
+            </motion.article>
+          );
+        })}
       </AnimatePresence>
     </div>
   );

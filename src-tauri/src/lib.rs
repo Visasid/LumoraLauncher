@@ -1,7 +1,11 @@
+mod art_commands;
+mod artwork;
+mod credentials;
 mod db;
 mod library;
 mod library_commands;
 mod process;
+mod steamgrid;
 
 use db::{Bootstrap, Database, Settings};
 use std::sync::{Arc, Mutex};
@@ -12,6 +16,7 @@ struct AppState {
     database: Arc<Mutex<Option<Database>>>,
     directory: std::path::PathBuf,
     monitor: Arc<Mutex<process::Monitor>>,
+    catalog: steamgrid::Catalog,
 }
 
 async fn with_database<T: Send + 'static>(
@@ -86,6 +91,7 @@ pub fn run() {
             let state = AppState {
                 database: Arc::new(Mutex::new(None)),
                 directory: app.path().app_data_dir()?,
+                catalog: steamgrid::Catalog::new().map_err(std::io::Error::other)?,
                 monitor: Arc::new(Mutex::new(
                     process::Monitor::new().map_err(std::io::Error::other)?,
                 )),
@@ -114,7 +120,19 @@ pub fn run() {
             library_commands::launch_game,
             library_commands::read_game_file,
             library_commands::pick_library_path,
-            library_commands::transfer_library
+            library_commands::transfer_library,
+            art_commands::art_key_status,
+            art_commands::art_set_key,
+            art_commands::art_test_key,
+            art_commands::art_search,
+            art_commands::art_gallery,
+            art_commands::art_cancel,
+            art_commands::art_bind,
+            art_commands::art_apply,
+            art_commands::art_recommend,
+            art_commands::art_pick_local,
+            art_commands::art_remove,
+            art_commands::art_clean
         ])
         .run(tauri::generate_context!())
         .expect("Lumora could not initialize the desktop runtime");

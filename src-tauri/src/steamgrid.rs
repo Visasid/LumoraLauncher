@@ -1,0 +1,459 @@
+use crate::{
+    artwork::{Slot, MAX_IMAGE},
+    db::Result,
+};
+use reqwest::{Client, Response, StatusCode, Url};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+const MAX_JSON: usize = 4 * 1024 * 1024;
+const BASE: &str = "https://www.steamgriddb.com/api/v2/";
+#[derive(Clone)]
+pub struct Catalog {
+    http: Client,
+    base: Url,
+    work: Arc<Mutex<Option<(String, oneshot::Sender<()>)>>>,
+    choices: Arc<Mutex<HashMap<Uuid, (Instant, Selected)>>>,
+}
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct Match {
+    pub id: u32,
+    pub name: String,
+    #[serde(default)]
+    pub verified: bool,
+    pub release_date: Option<i64>,
+}
+#[derive(Deserialize)]
+struct Payload<T> {
+    success: bool,
+    data: Option<Vec<T>>,
+}
+#[derive(Deserialize)]
+struct RawAsset {
+    id: u32,
+    url: String,
+    thumb: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+    #[serde(default)]
+    score: i64,
+    mime: Option<String>,
+    author: Option<Author>,
+}
+#[derive(Deserialize)]
+struct Author {
+    name: String,
+}
+#[derive(Clone)]
+pub struct Selected {
+    pub game: u32,
+    pub id: u32,
+    pub slot: Slot,
+    pub url: Url,
+    pub credit: Option<String>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+    token: String,
+    id: u32,
+    preview: String,
+    width: u32,
+    height: u32,
+    score: i64,
+    credit: Option<String>,
+    mime: Option<String>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    pub choices: Vec<Choice>,
+    pub has_more: bool,
+}
+
+impl Catalog {
+    pub fn new() -> Result<Self> {
+        Self::at(Url::parse(BASE).expect("fixed SteamGridDB URL"))
+    }
+    fn at(base: Url) -> Result<Self> {
+        let http = Client::builder()
+            .connect_timeout(Duration::from_secs(7))
+            .timeout(Duration::from_secs(26))
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(concat!("Lumora/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|_| "Не удалось настроить соединение SteamGridDB.".to_string())?;
+        Ok(Self {
+            http,
+            base,
+            work: Default::default(),
+            choices: Default::default(),
+        })
+    }
+    pub async fn latest<T>(
+        &self,
+        ticket: String,
+        run: impl std::future::Future<Output = Result<T>>,
+    ) -> Result<T> {
+        if !(1..=64).contains(&ticket.len()) {
+            return Err("Неверный номер запроса.".into());
+        }
+        let (send, recv) = oneshot::channel();
+        *self.work.lock().map_err(|_| "Каталог недоступен.")? = Some((ticket.clone(), send));
+        let output = tokio::select! { _ = recv=>Err("Запрос отменён.".into()), result=run=>result };
+        self.cancel(&ticket);
+        output
+    }
+    pub fn cancel(&self, ticket: &str) {
+        if let Ok(mut current) = self.work.lock() {
+            if current.as_ref().is_some_and(|(id, _)| id == ticket) {
+                current.take();
+            }
+        }
+    }
+    fn endpoint(&self, parts: &[&str]) -> Url {
+        let mut url = self.base.clone();
+        url.path_segments_mut()
+            .expect("HTTP path")
+            .pop_if_empty()
+            .extend(parts.iter().copied());
+        url
+    }
+    async fn get<T: DeserializeOwned>(&self, url: Url, key: &str) -> Result<Vec<T>> {
+        let response = self
+            .http
+            .get(url)
+            .bearer_auth(key)
+            .send()
+            .await
+            .map_err(network_error)?;
+        let status = response.status();
+        if status == StatusCode::NOT_FOUND {
+            return Ok(vec![]);
+        }
+        status_check(status)?;
+        let bytes = capped(response, MAX_JSON).await?;
+        let payload: Payload<T> = serde_json::from_slice(&bytes)
+            .map_err(|_| "Ответ SteamGridDB имеет неизвестный формат.".to_string())?;
+        if !payload.success {
+            return Err("SteamGridDB не смог обработать запрос.".into());
+        }
+        Ok(payload.data.unwrap_or_default())
+    }
+    pub async fn search(&self, key: &str, query: &str) -> Result<Vec<Match>> {
+        let query = query.trim();
+        if query.chars().count() < 2
+            || query.chars().count() > 160
+            || query.chars().any(char::is_control)
+            || matches!(query, "." | "..")
+        {
+            return Err("Введите от 2 до 160 символов названия.".into());
+        }
+        let mut found: Vec<Match> = self
+            .get(self.endpoint(&["search", "autocomplete", query]), key)
+            .await?;
+        found.retain(|game| game.id > 0 && !game.name.trim().is_empty());
+        found.truncate(36);
+        Ok(found)
+    }
+    async fn entries(
+        &self,
+        key: &str,
+        game: u32,
+        slot: Slot,
+        page: u32,
+        animated: bool,
+        include_static: bool,
+    ) -> Result<(Vec<(RawAsset, Selected)>, bool)> {
+        if game == 0 || !(1..=50).contains(&page) {
+            return Err("Неверная игра или страница.".into());
+        }
+        let mut url = self.endpoint(&[slot.endpoint(), "game", &game.to_string()]);
+        {
+            let mut params = url.query_pairs_mut();
+            params
+                .append_pair("nsfw", "false")
+                .append_pair("humor", "false")
+                .append_pair("epilepsy", "false")
+                .append_pair("page", &(page - 1).to_string())
+                .append_pair("limit", "32");
+            if matches!(slot, Slot::Grid | Slot::Wide) {
+                let mode = match (animated, include_static) {
+                    (true, true) => "static,animated",
+                    (true, false) => "animated",
+                    _ => "static",
+                };
+                params.append_pair("types", mode);
+                params.append_pair(
+                    "dimensions",
+                    if slot == Slot::Grid {
+                        "600x900,660x930,342x482"
+                    } else {
+                        "460x215,920x430,3840x1240"
+                    },
+                );
+            } else {
+                params.append_pair("types", "static");
+            }
+        }
+        let assets: Vec<RawAsset> = self.get(url, key).await?;
+        let has_more = !assets.is_empty() && page < 50;
+        let entries = assets
+            .into_iter()
+            .filter_map(|asset| {
+                let url = cdn_url(&asset.url)?;
+                let credit = asset
+                    .author
+                    .as_ref()
+                    .map(|author| author.name.chars().take(96).collect());
+                let selected = Selected {
+                    game,
+                    id: asset.id,
+                    slot,
+                    url,
+                    credit,
+                };
+                Some((asset, selected))
+            })
+            .take(150)
+            .collect();
+        Ok((entries, has_more))
+    }
+    pub async fn gallery(
+        &self,
+        key: &str,
+        game: u32,
+        slot: Slot,
+        page: u32,
+        motion: &str,
+    ) -> Result<Page> {
+        let (animated, static_assets) = match motion {
+            "animated" => (true, false),
+            "all" => (true, true),
+            "static" => (false, true),
+            _ => return Err("Неизвестный фильтр.".into()),
+        };
+        let (entries, has_more) = self
+            .entries(key, game, slot, page, animated, static_assets)
+            .await?;
+        let mut choices = self.choices.lock().map_err(|_| "Каталог недоступен.")?;
+        choices.retain(|_, (created, _)| created.elapsed() < Duration::from_secs(900));
+        if choices.len() > 2400 {
+            choices.clear();
+        }
+        let choices = entries
+            .into_iter()
+            .map(|(asset, selected)| {
+                let token = Uuid::new_v4();
+                let preview = asset
+                    .thumb
+                    .as_deref()
+                    .and_then(cdn_url)
+                    .unwrap_or_else(|| selected.url.clone())
+                    .to_string();
+                let view = Choice {
+                    token: token.to_string(),
+                    id: asset.id,
+                    preview,
+                    width: asset.width.unwrap_or(0),
+                    height: asset.height.unwrap_or(0),
+                    score: asset.score,
+                    credit: selected.credit.clone(),
+                    mime: asset.mime,
+                };
+                choices.insert(token, (Instant::now(), selected));
+                view
+            })
+            .collect();
+        Ok(Page { choices, has_more })
+    }
+    pub fn selected(&self, token: &str) -> Result<Selected> {
+        let id = Uuid::parse_str(token).map_err(|_| "Список изображений устарел.")?;
+        let choices = self.choices.lock().map_err(|_| "Каталог недоступен.")?;
+        choices
+            .get(&id)
+            .filter(|(created, _)| created.elapsed() < Duration::from_secs(900))
+            .map(|(_, asset)| asset.clone())
+            .ok_or("Изображение устарело. Обновите список.".into())
+    }
+    pub async fn download(&self, choice: &Selected) -> Result<Vec<u8>> {
+        let response = self
+            .http
+            .get(choice.url.clone())
+            .send()
+            .await
+            .map_err(network_error)?;
+        status_check(response.status())?;
+        capped(response, MAX_IMAGE).await
+    }
+    pub async fn recommended(&self, key: &str, game: u32, slot: Slot) -> Result<Option<Selected>> {
+        let (entries, _) = self.entries(key, game, slot, 1, false, true).await?;
+        Ok(entries
+            .into_iter()
+            .max_by_key(|(asset, _)| asset.score)
+            .map(|(_, selected)| selected))
+    }
+}
+fn status_check(status: StatusCode) -> Result<()> {
+    if status.is_success() {
+        return Ok(());
+    }
+    Err(match status.as_u16() {
+        401 | 403 => "SteamGridDB отклонил ключ. Проверьте его в настройках.".into(),
+        404 => "Ресурс SteamGridDB больше недоступен.".into(),
+        429 => "SteamGridDB ограничил частоту запросов. Повторите попытку немного позже.".into(),
+        _ => format!("SteamGridDB не ответил успешно (HTTP {status})."),
+    })
+}
+fn network_error(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        "SteamGridDB не ответил вовремя.".into()
+    } else {
+        "Не удалось подключиться к SteamGridDB. Проверьте интернет-соединение.".into()
+    }
+}
+async fn capped(mut response: Response, limit: usize) -> Result<Vec<u8>> {
+    let too_big = "Ответ SteamGridDB превышает допустимый размер.";
+    if response
+        .content_length()
+        .is_some_and(|size| size > limit as u64)
+    {
+        return Err(too_big.into());
+    }
+    let mut data = vec![];
+    while let Some(chunk) = response.chunk().await.map_err(network_error)? {
+        if data.len() + chunk.len() > limit {
+            return Err(too_big.into());
+        }
+        data.extend_from_slice(&chunk);
+    }
+    Ok(data)
+}
+
+fn cdn_url(raw: &str) -> Option<Url> {
+    let url = Url::parse(raw).ok()?;
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    match url.host_str()? {
+        "cdn.steamgriddb.com" | "cdn2.steamgriddb.com" | "steamgriddb.s3.amazonaws.com" => {
+            Some(url)
+        }
+        "s3.amazonaws.com" if url.path().starts_with("/steamgriddb/") => Some(url),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+    };
+    const TOKEN: &str = "fixture-key-for-test-only";
+
+    fn reply(status: &str, body: &str) -> (Catalog, std::thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let received=format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}",body.len());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut request = String::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+                request.push_str(&line);
+            }
+            stream.write_all(received.as_bytes()).unwrap();
+            request
+        });
+        (
+            Catalog::at(Url::parse(&format!("http://{address}/api/v2/")).unwrap()).unwrap(),
+            server,
+        )
+    }
+    #[tokio::test]
+    async fn search_uses_encoded_segments_and_bearer_and_returns_candidates() {
+        let (client, http) = reply(
+            "200 OK",
+            r#"{"success":true,"data":[{"id":22,"name":"Alpha / Game","verified":true,"release_date":0},{"id":23,"name":"Alpha II"}]}"#,
+        );
+        let result = client.search(TOKEN, "Alpha / Game?").await.unwrap();
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0].id, 22);
+        let request = http.join().unwrap().to_ascii_lowercase();
+        assert!(request.starts_with("get /api/v2/search/autocomplete/alpha%20%2f%20game%3f http/"));
+        assert!(request.contains("authorization: bearer fixture-key-for-test-only"));
+    }
+    #[tokio::test]
+    async fn gallery_accepts_official_cdn_and_starts_at_provider_page_zero() {
+        let (client, http) = reply(
+            "200 OK",
+            r#"{"success":true,"data":[{"id":17,"url":"https://cdn2.steamgriddb.com/grid/a.webp","thumb":"https://cdn2.steamgriddb.com/grid_thumb/a.webp","width":600,"height":900,"author":{"name":"Fixture"}},{"id":18,"url":"https://cdn2.steamgriddb.com.invalid/img.png"}]}"#,
+        );
+        let result = client
+            .gallery(TOKEN, 22, Slot::Grid, 1, "animated")
+            .await
+            .unwrap();
+        assert_eq!(result.choices.len(), 1);
+        let choice = client.selected(&result.choices[0].token).unwrap();
+        assert_eq!(choice.id, 17);
+        assert_eq!(choice.game, 22);
+        let request = http.join().unwrap();
+        assert!(request.contains("/grids/game/22?"));
+        assert!(request.contains("page=0") && request.contains("types=animated"));
+    }
+    #[tokio::test]
+    async fn handles_expired_keys_throttling_and_empty_results() {
+        for (status, word) in [
+            ("401 Unauthorized", "ключ"),
+            ("429 Too Many Requests", "частоту"),
+        ] {
+            let (client, http) = reply(status, "");
+            assert!(client
+                .search(TOKEN, "Game")
+                .await
+                .unwrap_err()
+                .contains(word));
+            http.join().unwrap();
+        }
+        let (client, http) = reply("404 Not Found", "");
+        assert!(client.search(TOKEN, "Game").await.unwrap().is_empty());
+        http.join().unwrap();
+    }
+    #[tokio::test]
+    async fn starting_a_new_lookup_cancels_the_obsolete_request() {
+        let client = Catalog::new().unwrap();
+        let (ready, started) = oneshot::channel();
+        let old = client.latest("old".into(), async {
+            let _ = ready.send(());
+            std::future::pending::<Result<()>>().await
+        });
+        let newer = async {
+            started.await.unwrap();
+            client.latest("new".into(), async { Ok(12) }).await
+        };
+        let (old, result) = tokio::join!(old, newer);
+        assert_eq!(old.unwrap_err(), "Запрос отменён.");
+        assert_eq!(result.unwrap(), 12);
+    }
+}

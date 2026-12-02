@@ -3,7 +3,9 @@ import { chromium, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -23,6 +25,7 @@ const child = spawn(resolve("src-tauri/target/release/lumora.exe"), [], {
 });
 const exited = once(child, "exit");
 let page, browser, initial, fixtureId, fixtureCollection;
+const artworkFiles = [];
 const token = Date.now().toString(36);
 const testTitle = "Проверка Lumora " + token;
 const collectionName = "Тестовая коллекция " + token;
@@ -52,6 +55,15 @@ try {
     context.pages()[0] ??
     (await context.waitForEvent("page", { timeout: 5000 }));
   await page.waitForURL(/tauri\.localhost/, { timeout: 10000 });
+  const expectedScript = (await readFile("dist/index.html", "utf8")).match(
+    /src="(\/assets\/[^"]+\.js)"/,
+  )?.[1];
+  expect(
+    await page
+      .locator('script[type="module"][src]')
+      .first()
+      .getAttribute("src"),
+  ).toBe(expectedScript);
   await expect(page.locator(".boot")).toHaveCount(0);
   await expect(page.locator(".tile").first()).toBeVisible();
   await expect(
@@ -187,6 +199,53 @@ try {
     .fill(testTitle + " — обновлена");
   await editor.getByRole("button", { name: "Сохранить игру" }).click();
   await expect(poster).toContainText("обновлена");
+  const appData = join(process.env.APPDATA, "com.lumora.launcher");
+  const cache = join(appData, "artwork");
+  const artworkHash = createHash("sha256").update(fixtureId).digest("hex");
+  const full = artworkHash + "-full.webp";
+  const thumb = artworkHash + "-thumb.webp";
+  await mkdir(cache, { recursive: true });
+  for (const name of [full, thumb]) {
+    const file = join(cache, name);
+    await copyFile("public/art/rpg-cover.webp", file);
+    artworkFiles.push(file);
+  }
+  const sqlite = new DatabaseSync(join(appData, "lumora.sqlite3"));
+  try {
+    sqlite.exec("PRAGMA busy_timeout=5000");
+    sqlite
+      .prepare(
+        "INSERT INTO media(game_id,kind,path,provider,owned_cache,artwork_slot,thumbnail_path) VALUES(?, 'cover', ?, 'local', 1, 'grid', ?)",
+      )
+      .run(fixtureId, full, thumb);
+  } finally {
+    sqlite.close();
+  }
+  await context.route("https://**/*", (route) => route.abort());
+  await page.reload();
+  await expect(
+    page.locator(".tile").filter({ hasText: testTitle }).locator("img"),
+  ).toHaveJSProperty("naturalWidth", 400);
+  await page.getByRole("button", { name: "Библиотека", exact: true }).click();
+  await expect(poster.locator("img")).toHaveJSProperty("naturalWidth", 400);
+  await poster.click({ button: "right" });
+  await page.getByRole("button", { name: "Оформление", exact: true }).click();
+  const studio = page.getByRole("dialog", { name: "Оформление игры" });
+  await expect(studio.getByRole("button", { name: "Сбросить" })).toBeVisible();
+  await studio.screenshot({
+    path: "docs/screenshots/windows-artwork.png",
+    animations: "disabled",
+  });
+  await studio.getByRole("button", { name: "Закрыть", exact: true }).click();
+  await rm(join(cache, thumb));
+  await page.reload();
+  await page.getByRole("button", { name: "Библиотека", exact: true }).click();
+  await expect(poster.locator("img")).toHaveAttribute("src", "/art/local-game.svg");
+  await poster.click({ button: "right" });
+  await page.getByRole("button", { name: "Оформление", exact: true }).click();
+  await studio.getByRole("button", { name: "Сбросить" }).click();
+  await expect(studio.getByText("Оформление сброшено.")).toBeVisible();
+  await studio.getByRole("button", { name: "Закрыть", exact: true }).click();
   await poster.click({ button: "right" });
   await page.getByRole("button", { name: "Закрепить", exact: true }).click();
   await expect
@@ -207,7 +266,7 @@ try {
   await expect(poster).toHaveCount(0);
   expect((await snapshot()).library.entries[fixtureId]).toBeUndefined();
   console.log(
-    "PASS: production WebView2, add/edit/pin/hide/delete game, real EXE launch, session duration, collection, SQLite, screenshots",
+    "PASS: production WebView2, library CRUD, real EXE session, collection, SQLite, offline artwork across reload and reset",
   );
 } finally {
   try {
@@ -247,6 +306,8 @@ try {
     if (child.exitCode === null) await Promise.race([exited, delay(2000)]);
     if (child.exitCode === null) child.kill();
     await browser?.close().catch(() => {});
+    for (const file of artworkFiles)
+      await rm(file, { force: true }).catch(() => {});
     await rm(profile, {
       recursive: true,
       force: true,
