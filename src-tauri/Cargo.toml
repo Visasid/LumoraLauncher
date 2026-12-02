@@ -23,6 +23,7 @@ tauri-plugin-notification = "2"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 uuid = { version = "1", features = ["v4"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+rodio = { version = "0.21.1", default-features = false, features = ["playback", "mp3", "wav", "vorbis", "flac"] }
 tokio = { version = "1", features = ["sync", "macros", "time"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "ico"] }
 sha2 = "0.11"

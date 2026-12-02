@@ -73,29 +73,15 @@ try {
     window.__TAURI_INTERNALS__.invoke("bootstrap"),
   );
   // Exercise a cold renderer without a preceding user gesture.
-  if (state.settings.startupSound) {
-    await page.addInitScript(() => {
-      const play = HTMLMediaElement.prototype.play;
-      HTMLMediaElement.prototype.play = function () {
-        const result = play.call(this);
-        if (this.src.endsWith("/sound/startup.wav")) {
-          result.then(
-            () => {
-              window.lumoraChimeResult = "playing";
-            },
-            (error) => {
-              window.lumoraChimeResult = error.name;
-            },
-          );
-        }
-        return result;
-      };
-    });
+  const config = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("audio_config"));
+  if (state.settings.startupSound && config.settings.startupVolume > 0) {
+    const startupCount = await page.evaluate(async () =>
+      (await window.__TAURI_INTERNALS__.invoke("audio_status")).startupCount);
     await page.evaluate(() => sessionStorage.removeItem("lumora.boot"));
     await page.reload();
     await expect
-      .poll(() => page.evaluate(() => window.lumoraChimeResult))
-      .toBe("playing");
+      .poll(() => page.evaluate(async () => (await window.__TAURI_INTERNALS__.invoke("audio_status")).startupCount))
+      .toBeGreaterThan(startupCount);
     await expect(page.locator(".boot")).toHaveCount(0);
   }
   const next = state.games.find((g) => g.id !== state.selectedId);

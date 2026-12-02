@@ -1,5 +1,6 @@
 use crate::{
     artwork::owned_name,
+    audio::Playlist,
     db::{Database, Result},
     library::text_error,
     with_database, AppState,
@@ -34,6 +35,8 @@ pub struct Appearance {
 pub struct GameAppearance {
     pub options: Appearance,
     pub video: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music: Option<Playlist>,
 }
 
 impl Appearance {
@@ -96,7 +99,35 @@ impl Database {
         options: Option<Appearance>,
         video: Option<Option<String>>,
     ) -> Result<GameAppearance> {
-        self.require_game(id)?;
+        self.write_appearance(id, move |value| {
+            if let Some(options) = options {
+                options.validate()?;
+                value.options = options;
+            }
+            if let Some(video) = video {
+                value.video = video;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn update_game_music(&self, id: &str, playlist: Playlist) -> Result<GameAppearance> {
+        self.write_appearance(id, move |value| {
+            playlist.validate()?;
+            value.music = (!playlist.tracks.is_empty()).then_some(playlist);
+            Ok(())
+        })
+    }
+
+    pub fn game_music(&self, id: &str) -> Result<Option<Playlist>> {
+        let playlist = self.read_appearance(id)?.music;
+        if let Some(value) = &playlist {
+            value.validate()?;
+        }
+        Ok(playlist)
+    }
+
+    fn read_appearance(&self, id: &str) -> Result<GameAppearance> {
         let raw: Option<String> = self
             .connection
             .query_row(
@@ -106,16 +137,19 @@ impl Database {
             )
             .optional()
             .map_err(text_error)?;
-        let mut value: GameAppearance = raw
+        Ok(raw
             .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default();
-        if let Some(options) = options {
-            options.validate()?;
-            value.options = options;
-        }
-        if let Some(video) = video {
-            value.video = video;
-        }
+            .unwrap_or_default())
+    }
+
+    fn write_appearance(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut GameAppearance) -> Result<()>,
+    ) -> Result<GameAppearance> {
+        self.require_game(id)?;
+        let mut value = self.read_appearance(id)?;
+        change(&mut value)?;
         value.video = value.video.filter(|name| video_name(name));
         if value == GameAppearance::default() {
             self.connection
@@ -325,7 +359,8 @@ mod tests {
             db.appearances().unwrap()["rpg"],
             GameAppearance {
                 options,
-                video: Some(name)
+                video: Some(name),
+                music: None,
             }
         );
         assert!(db

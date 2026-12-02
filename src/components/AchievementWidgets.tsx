@@ -5,6 +5,7 @@ import { achievements, complete, displayDate, methodLabels, percent, rarityLabel
 import type { Award, Overview, Preferences, Statistics, Summary } from "../lib/achievements";
 import type { Game } from "../lib/platform";
 import { AchievementIcon } from "./AchievementPanel";
+import { audio } from "../lib/audio";
 
 export function AchievementWidget({ summary, gameId, revision, showRarity, open }: {
   summary?: Summary; gameId: string; revision: number; showRarity: boolean; open: () => void;
@@ -110,29 +111,9 @@ export function AchievementStatistics({ overview, games, revision, open }: {
   </section>;
 }
 
-let audio: AudioContext | undefined;
 function chime(rank: number, volume: number) {
   window.dispatchEvent(new CustomEvent("lumora:achievement-sound", { detail: { rank, volume } }));
-  try {
-    audio ??= new AudioContext();
-    void audio.resume().catch(() => {});
-    const start = audio.currentTime;
-    const gain = audio.createGain();
-    gain.gain.setValueAtTime(0, start);
-    gain.gain.linearRampToValueAtTime(volume / 100 * 0.09, start + 0.035);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.85);
-    gain.connect(audio.destination);
-    const notes = rank >= 2 ? [392, 523, 659, 784] : [523, 659, 784];
-    for (const [index, frequency] of notes.entries()) {
-      const tone = audio.createOscillator();
-      tone.type = "sine";
-      tone.frequency.value = frequency;
-      tone.connect(gain);
-      tone.start(start + index * 0.095);
-      tone.stop(start + 0.82);
-    }
-    setTimeout(() => gain.disconnect(), 900);
-  } catch { /* Audio is optional. */ }
+  if (!document.hidden) void audio.cue(rank >= 2 ? "rareAchievement" : "achievement", volume).catch(() => {});
 }
 export function AchievementToast({ awards, preferences, dismiss }: {
   awards: Award[]; preferences: Preferences; dismiss: () => void;

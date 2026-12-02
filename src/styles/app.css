@@ -966,6 +966,38 @@ kbd {
   margin-bottom: 0.7em;
   color: var(--muted);
 }
+.playlist-fields {
+  min-width: 0;
+}
+.music-tracks {
+  display: grid;
+  gap: 5px;
+  margin: 0.5em 0 0.8em;
+}
+.music-tracks > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0.45em 0.65em;
+  background: #1a1a2b;
+  border-radius: 8px;
+}
+.music-track-title {
+  flex: 1 1 12em;
+  overflow-wrap: anywhere;
+}
+.music-track-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.music-track-start input {
+  width: 6em;
+}
+.music-tracks button:disabled {
+  opacity: 0.4;
+}
 .setting {
   display: flex;
   align-items: center;
@@ -1340,6 +1372,7 @@ dialog::backdrop {
 .app select,
 .setting input[type="number"],
 .setting input.settings-credential,
+.music-track-start input,
 .editor-dialog input:not([type="checkbox"]),
 .editor-dialog textarea {
   background: #111320;

@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -38,6 +40,9 @@ import { Home } from "./components/Home";
 import { GameBackdrop } from "./components/GameBackdrop";
 import { GameAppearanceSettings } from "./components/GameAppearanceSettings";
 import { usePalette } from "./lib/appearance";
+import type { GameAppearance } from "./lib/appearance";
+import { audio } from "./lib/audio";
+import type { AudioConfig } from "./lib/audio";
 import { SettingsView } from "./components/SettingsView";
 import { Browse } from "./components/Browse";
 import { ArtworkStudio } from "./components/ArtworkStudio";
@@ -83,7 +88,13 @@ const pages = [
 type Page = (typeof pages)[number][0];
 type Overlay = "art" | "details" | null;
 const motionPreference = "(prefers-reduced-motion: reduce)";
+const MusicSettings = lazy(() => import("./components/MusicSettings").then(module => ({ default: module.MusicSettings })));
+const GameMusic = lazy(() => import("./components/MusicSettings").then(module => ({ default: module.GameMusic })));
 function playStartup() {
+  if (desktop) {
+    void audio.cue("startup").catch(() => {});
+    return;
+  }
   const sound = new Audio("/sound/startup.wav");
   sound.volume = 0.42;
   void sound.play().catch(() => {});
@@ -118,6 +129,7 @@ export function App() {
   const [launching, setLaunching] = useState<string | null>(null);
   const [artId, setArtId] = useState<string | null>(null);
   const [hasArtKey, setHasArtKey] = useState(false);
+  const [sound, setSound] = useState<AudioConfig>();
   const [achievementId, setAchievementId] = useState<string | null>(null);
   const [achievementOverview, setAchievementOverview] = useState<Overview>();
   const [achievementRevision, setAchievementRevision] = useState(0);
@@ -168,6 +180,23 @@ export function App() {
   const reduced = Boolean(systemReduced || settings.reducedMotion);
   const smooth = !reduced && settings.transitions;
   const coverMotion = reduced ? "off" : settings.coverMotion;
+  const audioGame = showHero ? game.id : null;
+  const runningGame = Boolean(launching || active.size);
+  const loadAudio = useCallback(() => {
+    void audio.config().then(value => {
+      if (value?.settings && value?.playlist) setSound(value);
+    }).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (canManage) loadAudio();
+  }, [canManage, loadAudio]);
+  useEffect(() => {
+    if (!canManage || !sound) return;
+    const timer = window.setTimeout(() => {
+      void audio.scene(audioGame, !foreground, runningGame, boot).catch(() => {});
+    }, !foreground || runningGame || boot ? 0 : 240);
+    return () => window.clearTimeout(timer);
+  }, [audioGame, appearance?.music, boot, canManage, foreground, runningGame, sound]);
   const derivedAccent = usePalette(game.id, (media?.hero ?? media?.wide ?? media?.grid)?.thumbnail,
     canManage && foreground && showHero && settings.adaptiveColors && !options.accent);
   const accent = showHero
@@ -175,13 +204,17 @@ export function App() {
     : "#c4b5fd";
   useEffect(() => {
     let active = true;
+    let request = 0;
     function update() {
+      const version = ++request;
       if (document.hidden) {
         setForeground(false);
       } else if (windowHandle) {
         void windowHandle.isMinimized().then(minimized => {
-          if (active) setForeground(!minimized && !document.hidden);
-        }).catch(() => active && setForeground(!document.hidden));
+          if (active && version === request) setForeground(!minimized && !document.hidden);
+        }).catch(() => {
+          if (active && version === request) setForeground(!document.hidden);
+        });
       } else {
         setForeground(true);
       }
@@ -195,6 +228,10 @@ export function App() {
     window.addEventListener("focus", update);
     window.addEventListener("blur", checkWindow);
     const stop = windowHandle?.onResized(checkWindow);
+    const stopFocus = windowHandle?.onFocusChanged(event => {
+      if (event.payload) update();
+      checkWindow();
+    });
     return () => {
       active = false;
       window.clearTimeout(check);
@@ -202,13 +239,35 @@ export function App() {
       window.removeEventListener("focus", update);
       window.removeEventListener("blur", checkWindow);
       void stop?.then(unlisten => unlisten()).catch(() => {});
+      void stopFocus?.then(unlisten => unlisten()).catch(() => {});
     };
   }, []);
+  useEffect(() => {
+    if (foreground || !windowHandle) return;
+    const desktopWindow = windowHandle;
+    let active = true;
+    const check = window.setInterval(() => {
+      if (document.hidden) return;
+      void desktopWindow.isMinimized().then(minimized => {
+        if (active && !minimized && !document.hidden) setForeground(true);
+      }).catch(() => {});
+    }, 650);
+    return () => {
+      active = false;
+      window.clearInterval(check);
+    };
+  }, [foreground]);
   const changeArtwork = (artwork: ArtworkIndex) => {
     if (artId && artwork[artId]?.matchId !== data.artwork[artId]?.matchId) {
       void achievements.infer(artId).catch(() => {});
     }
     setData((current) => ({ ...current, artwork }));
+  };
+  const changeAppearance = (id: string, value: Partial<GameAppearance>) => {
+    setData(current => ({
+      ...current,
+      appearance: { ...current.appearance, [id]: { ...(current.appearance[id] ?? { options: {} }), ...value } },
+    }));
   };
   const loadAchievements = useCallback(() => {
     void achievements.overview().then(setAchievementOverview).catch(() => {});
@@ -383,6 +442,7 @@ export function App() {
     if (updated) {
       if (restore) {
         setData(updated);
+        loadAudio();
         loadAchievements();
         setAchievementRevision(value => value + 1);
       }
@@ -396,8 +456,9 @@ export function App() {
   function save(edit: Parameters<typeof persist>[0]) {
     if (!offline) void persist(edit).catch(warn);
   }
-  function select(id: string) {
+  function select(id: string, sound = true) {
     if (id === data.selectedId) return;
+    if (sound && canManage && foreground) void audio.cue("select").catch(() => {});
     setData((d) => ({ ...d, selectedId: id }));
     save({ kind: "select", id });
   }
@@ -417,6 +478,7 @@ export function App() {
     save({ kind: "settings", settings: next });
   }
   function navigate(next: Page) {
+    if (next !== page && canManage && foreground) void audio.cue("page").catch(() => {});
     setPage(next);
     setQuery("");
     setOnlyFav(false);
@@ -424,7 +486,8 @@ export function App() {
   }
   function context(g: Game, e: MouseEvent) {
     e.preventDefault();
-    select(g.id);
+    select(g.id, false);
+    if (canManage && foreground) void audio.cue("menu").catch(() => {});
     setMenu({
       id: g.id,
       x: Math.max(6, Math.min(e.clientX, innerWidth - 248)),
@@ -445,6 +508,7 @@ export function App() {
         return;
       }
       if (e.key === "Escape") {
+        if ((menu || query || overlay) && canManage && foreground) void audio.cue("back").catch(() => {});
         setMenu(null);
         if (!overlay) {
           setQuery("");
@@ -637,6 +701,7 @@ export function App() {
           {canManage && achievementOverview && (
             <AchievementSettings preferences={achievementOverview.preferences} />
           )}
+          {canManage && sound && <Suspense fallback={null}><MusicSettings value={sound} update={setSound} /></Suspense>}
           {canManage && (
             <ArtworkSettings
               hasKey={hasArtKey}
@@ -923,15 +988,21 @@ export function App() {
             navigate("settings");
           }}
           update={changeArtwork}
-          appearance={<GameAppearanceSettings
-            id={artworkGame.id}
-            value={data.appearance?.[artworkGame.id]}
-            defaultParallax={settings.parallax}
-            update={value => setData(current => ({
-              ...current,
-              appearance: { ...current.appearance, [artworkGame.id]: value },
-            }))}
-          />}
+          appearance={<>
+            <GameAppearanceSettings
+              id={artworkGame.id}
+              value={data.appearance?.[artworkGame.id]}
+              defaultParallax={settings.parallax}
+              update={({ options, video }) => changeAppearance(artworkGame.id, { options, video })}
+            />
+            <Suspense fallback={null}>
+              <GameMusic
+                id={artworkGame.id}
+                value={data.appearance?.[artworkGame.id]?.music}
+                update={({ music }) => changeAppearance(artworkGame.id, { music })}
+              />
+            </Suspense>
+          </>}
         />
       )}
       {achievementGame && shownAchievements && <AchievementPanel key={achievementGame.id}
@@ -967,7 +1038,9 @@ export function App() {
               className="primary"
               onClick={() => {
                 setConfirm(null);
-                void confirm.run().catch(warn);
+                void confirm.run().then(() => {
+                  if (canManage && foreground) void audio.cue("confirm").catch(() => {});
+                }).catch(warn);
               }}
             >
               Подтвердить

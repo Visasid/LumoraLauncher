@@ -6,6 +6,8 @@ mod achievements;
 mod appearance;
 mod art_commands;
 mod artwork;
+mod audio;
+mod audio_engine;
 mod credentials;
 mod db;
 mod library;
@@ -25,6 +27,7 @@ struct AppState {
     monitor: Arc<Mutex<process::Monitor>>,
     catalog: steamgrid::Catalog,
     achievements: achievement_commands::Runtime,
+    audio: audio_engine::Runtime,
 }
 
 async fn with_database<T: Send + 'static>(
@@ -109,9 +112,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            let directory = app.path().app_data_dir()?;
             let state = AppState {
                 database: Arc::new(Mutex::new(None)),
-                directory: app.path().app_data_dir()?,
+                audio: audio_engine::Runtime::new(directory.join("music"))
+                    .map_err(std::io::Error::other)?,
+                directory,
                 catalog: steamgrid::Catalog::new().map_err(std::io::Error::other)?,
                 achievements: achievement_commands::Runtime::new()
                     .map_err(std::io::Error::other)?,
@@ -146,6 +152,13 @@ pub fn run() {
             appearance::appearance_save,
             appearance::appearance_palette,
             appearance::appearance_video,
+            audio::audio_config,
+            audio::audio_save,
+            audio::audio_save_game,
+            audio::audio_pick,
+            audio::audio_scene,
+            audio::audio_cue,
+            audio::audio_status,
             library_commands::change_library,
             library_commands::launch_game,
             library_commands::read_game_file,

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import type { Playlist } from "./audio";
 
 export interface Appearance {
   accent?: string | null;
@@ -12,7 +13,11 @@ export interface Appearance {
   logoSize?: number | null;
   centerLogo?: boolean;
 }
-export interface GameAppearance { options: Appearance; video?: string | null; }
+export interface GameAppearance {
+  options: Appearance;
+  video?: string | null;
+  music?: Playlist | null;
+}
 
 export const saveAppearance = (id: string, options: Appearance) =>
   invoke<GameAppearance>("appearance_save", { id, options });

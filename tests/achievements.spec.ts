@@ -8,6 +8,11 @@ test.beforeEach(async ({ page }) => {
       spoilers: true, rareEffects: true, frames: true, cardProgress: true, hideEmpty: false, notifications: true,
       toastSeconds: 5, toastPosition: "bottomRight", sound: false, volume: 0,
       minimumRarity: 0, muteWhenPlaying: false, systemWhenHidden: false, retryOffline: true };
+    let music = {
+      settings: { musicEnabled: true, musicVolume: 30, uiEnabled: true, uiVolume: 22,
+        startupVolume: 42, fadeMs: 1000, pauseMinimized: true, rememberPosition: true },
+      playlist: { tracks: [], order: "sequence", repeat: true, volume: 100 },
+    };
     const game = { id: "local", title: "Испытание", subtitle: "", description: "", genre: "Приключения",
       year: "", accent: "#c4b5fd", hero: "/art/rpg.webp", cover: "/art/rpg-cover.webp", favorite: false, wordmark: "local", chapter: "" };
     const other = { ...game, id: "other", title: "Финал" };
@@ -24,7 +29,7 @@ test.beforeEach(async ({ page }) => {
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: "main" } }, transformCallback: () => 1,
         convertFileSrc: (path: string) => path,
-        invoke: async (command: string, args?: { value?: typeof preferences; game?: string; id?: number }) => {
+        invoke: async (command: string, args?: { value?: unknown; game?: string; id?: number }) => {
           if (command === "bootstrap") return { games: [game, other], selectedId: game.id, settings, artwork: {},
             library: { entries: {}, collections: [], sessions: [], totalSeconds: 0, sessionCount: 0, totals: {}, pinned: [], hidden: [] } };
           if (command === "achievement_overview") return { preferences, summaries: { local: summary, other: done } };
@@ -40,6 +45,13 @@ test.beforeEach(async ({ page }) => {
             Object.assign(preferences, args.value);
             return;
           }
+          if (command === "audio_config") return structuredClone(music);
+          if (command === "audio_save" && args?.value) { music = args.value as typeof music; return; }
+          if (command === "audio_status") return { track: null, playing: false, error: null };
+          if (command === "audio_pick") return {
+            tracks: [{ file: "a".repeat(32) + ".wav", title: "Тестовая композиция", start: 0 }],
+            failures: [],
+          };
           if (command === "achievement_connection") return {
             config: { enabled: false, account: "" },
             hasKey: false,
@@ -50,6 +62,23 @@ test.beforeEach(async ({ page }) => {
         },
       },
     });
+  });
+});
+
+test("music settings save a local playlist and separate sound levels", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Музыка и звуки" });
+  await panel.getByRole("button", { name: "Добавить MP3, WAV, OGG или FLAC" }).click();
+  await panel.getByRole("spinbutton", { name: "Начало, с — Тестовая композиция" }).fill("12");
+  await panel.getByRole("combobox", { name: "Порядок воспроизведения" }).selectOption("shuffle");
+  await panel.getByRole("slider", { name: "Громкость интерфейса" }).press("Home");
+  await panel.getByRole("button", { name: "Сохранить настройки звука" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Настройки звука сохранены.");
+  const saved = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("audio_config"));
+  expect(saved).toMatchObject({
+    settings: { musicVolume: 30, uiVolume: 0, startupVolume: 42 },
+    playlist: { order: "shuffle", tracks: [{ title: "Тестовая композиция", start: 12 }] },
   });
 });
 
