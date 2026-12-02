@@ -5,6 +5,7 @@ mod db;
 mod library;
 mod library_commands;
 mod process;
+mod steam_originals;
 mod steamgrid;
 
 use db::{Bootstrap, Database, Settings};

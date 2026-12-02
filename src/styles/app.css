@@ -1405,3 +1405,7 @@ dialog::backdrop {
   width: 26px;
   height: 26px;
 }
+.art-result .art-source-steam {
+  color: #acd9f4;
+  font-weight: 650;
+}

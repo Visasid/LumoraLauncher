@@ -1,6 +1,7 @@
 use crate::{
     artwork::{Slot, MAX_IMAGE},
     db::Result,
+    steam_originals::{self, Original},
 };
 use reqwest::{Client, Response, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -20,6 +21,7 @@ pub struct Catalog {
     base: Url,
     work: Arc<Mutex<Option<(String, oneshot::Sender<()>)>>>,
     choices: Arc<Mutex<HashMap<Uuid, (Instant, Selected)>>>,
+    originals: Arc<Mutex<HashMap<u32, (Instant, Vec<Original>)>>>,
 }
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all(serialize = "camelCase"))]
@@ -54,7 +56,8 @@ struct Author {
 #[derive(Clone)]
 pub struct Selected {
     pub game: u32,
-    pub id: u32,
+    pub provider: &'static str,
+    pub provider_id: String,
     pub slot: Slot,
     pub url: Url,
     pub credit: Option<String>,
@@ -63,7 +66,8 @@ pub struct Selected {
 #[serde(rename_all = "camelCase")]
 pub struct Choice {
     token: String,
-    id: u32,
+    provider: &'static str,
+    provider_id: String,
     preview: String,
     width: u32,
     height: u32,
@@ -76,6 +80,18 @@ pub struct Choice {
 pub struct Page {
     pub choices: Vec<Choice>,
     pub has_more: bool,
+    pub notice: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GameDetails {
+    external_platform_data: Option<Platforms>,
+}
+
+#[derive(Deserialize)]
+struct Platforms {
+    #[serde(default)]
+    steam: Vec<steam_originals::Link>,
 }
 
 impl Catalog {
@@ -95,6 +111,7 @@ impl Catalog {
             base,
             work: Default::default(),
             choices: Default::default(),
+            originals: Default::default(),
         })
     }
     pub async fn latest<T>(
@@ -196,7 +213,7 @@ impl Catalog {
                     if slot == Slot::Grid {
                         "600x900,660x930,342x482"
                     } else {
-                        "460x215,920x430,3840x1240"
+                        "460x215,920x430"
                     },
                 );
             } else {
@@ -215,7 +232,8 @@ impl Catalog {
                     .map(|author| author.name.chars().take(96).collect());
                 let selected = Selected {
                     game,
-                    id: asset.id,
+                    provider: "steamgriddb",
+                    provider_id: asset.id.to_string(),
                     slot,
                     url,
                     credit,
@@ -226,6 +244,18 @@ impl Catalog {
             .collect();
         Ok((entries, has_more))
     }
+    #[cfg(test)]
+    async fn community_gallery(
+        &self,
+        key: &str,
+        game: u32,
+        slot: Slot,
+        page: u32,
+        motion: &str,
+    ) -> Result<Page> {
+        self.gallery_inner(key, game, slot, page, motion, false)
+            .await
+    }
     pub async fn gallery(
         &self,
         key: &str,
@@ -234,45 +264,150 @@ impl Catalog {
         page: u32,
         motion: &str,
     ) -> Result<Page> {
+        self.gallery_inner(key, game, slot, page, motion, true)
+            .await
+    }
+    async fn gallery_inner(
+        &self,
+        key: &str,
+        game: u32,
+        slot: Slot,
+        page: u32,
+        motion: &str,
+        include_originals: bool,
+    ) -> Result<Page> {
         let (animated, static_assets) = match motion {
             "animated" => (true, false),
             "all" => (true, true),
             "static" => (false, true),
             _ => return Err("Неизвестный фильтр.".into()),
         };
-        let (entries, has_more) = self
-            .entries(key, game, slot, page, animated, static_assets)
-            .await?;
+        let (community, originals) = tokio::join!(
+            self.entries(key, game, slot, page, animated, static_assets),
+            async {
+                if include_originals && static_assets && page == 1 && game > 0 {
+                    self.original_assets(key, game)
+                        .await
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|entry| entry.slot == slot)
+                        .collect()
+                } else {
+                    vec![]
+                }
+            }
+        );
+        let (entries, has_more, notice) = match community {
+            Ok((entries, more)) => (entries, more, None),
+            Err(error) if !originals.is_empty() => (Vec::new(), false, Some(error)),
+            Err(error) => return Err(error),
+        };
         let mut choices = self.choices.lock().map_err(|_| "Каталог недоступен.")?;
         choices.retain(|_, (created, _)| created.elapsed() < Duration::from_secs(900));
         if choices.len() > 2400 {
             choices.clear();
         }
-        let choices = entries
+        let mut results: Vec<_> = originals
             .into_iter()
-            .map(|(asset, selected)| {
+            .map(|asset| {
                 let token = Uuid::new_v4();
-                let preview = asset
-                    .thumb
-                    .as_deref()
-                    .and_then(cdn_url)
-                    .unwrap_or_else(|| selected.url.clone())
-                    .to_string();
                 let view = Choice {
                     token: token.to_string(),
-                    id: asset.id,
-                    preview,
-                    width: asset.width.unwrap_or(0),
-                    height: asset.height.unwrap_or(0),
-                    score: asset.score,
-                    credit: selected.credit.clone(),
-                    mime: asset.mime,
+                    provider: "steam",
+                    provider_id: asset.id.clone(),
+                    preview: asset.url.to_string(),
+                    width: asset.width,
+                    height: asset.height,
+                    score: 0,
+                    credit: None,
+                    mime: None,
                 };
-                choices.insert(token, (Instant::now(), selected));
+                choices.insert(token, (Instant::now(), original_selection(game, asset)));
                 view
             })
             .collect();
-        Ok(Page { choices, has_more })
+        results.extend(entries.into_iter().map(|(asset, selected)| {
+            let token = Uuid::new_v4();
+            let preview = asset
+                .thumb
+                .as_deref()
+                .and_then(cdn_url)
+                .unwrap_or_else(|| selected.url.clone())
+                .to_string();
+            let view = Choice {
+                token: token.to_string(),
+                provider: selected.provider,
+                provider_id: selected.provider_id.clone(),
+                preview,
+                width: asset.width.unwrap_or(0),
+                height: asset.height.unwrap_or(0),
+                score: asset.score,
+                credit: selected.credit.clone(),
+                mime: asset.mime,
+            };
+            choices.insert(token, (Instant::now(), selected));
+            view
+        }));
+        Ok(Page {
+            choices: results,
+            has_more,
+            notice,
+        })
+    }
+    async fn original_assets(&self, key: &str, game: u32) -> Result<Vec<Original>> {
+        if let Some((_, result)) = self
+            .originals
+            .lock()
+            .map_err(|_| "Каталог недоступен.")?
+            .get(&game)
+            .filter(|(cached, _)| cached.elapsed() < Duration::from_secs(900))
+        {
+            return Ok(result.clone());
+        }
+        let mut url = self.endpoint(&["games", "id", &game.to_string()]);
+        url.query_pairs_mut().append_pair("platformdata", "steam");
+        let reply = self
+            .http
+            .get(url)
+            .bearer_auth(key)
+            .timeout(Duration::from_secs(7))
+            .send()
+            .await
+            .map_err(network_error)?;
+        status_check(reply.status())?;
+        let body = capped(reply, MAX_JSON).await?;
+        #[derive(Deserialize)]
+        struct Payload {
+            success: bool,
+            data: Option<GameDetails>,
+        }
+        let details: Payload =
+            serde_json::from_slice(&body).map_err(|_| "Данные об оригиналах Steam недоступны.")?;
+        if !details.success {
+            return Err("Данные об оригиналах Steam недоступны.".into());
+        }
+        let result = steam_originals::images(
+            details
+                .data
+                .and_then(|d| d.external_platform_data)
+                .map(|data| data.steam)
+                .unwrap_or_default(),
+        );
+        let mut cache = self.originals.lock().map_err(|_| "Каталог недоступен.")?;
+        cache.retain(|_, (cached, _)| cached.elapsed() < Duration::from_secs(900));
+        if cache.len() >= 128 {
+            cache.clear();
+        }
+        cache.insert(game, (Instant::now(), result.clone()));
+        Ok(result)
+    }
+    pub async fn preferred_original(&self, key: &str, game: u32, slot: Slot) -> Option<Selected> {
+        self.original_assets(key, game)
+            .await
+            .ok()?
+            .into_iter()
+            .find(|asset| asset.slot == slot)
+            .map(|asset| original_selection(game, asset))
     }
     pub fn selected(&self, token: &str) -> Result<Selected> {
         let id = Uuid::parse_str(token).map_err(|_| "Список изображений устарел.")?;
@@ -290,6 +425,12 @@ impl Catalog {
             .send()
             .await
             .map_err(network_error)?;
+        if choice.provider == "steam" && !response.status().is_success() {
+            return Err(format!(
+                "Не удалось загрузить оригинал Steam (HTTP {}).",
+                response.status()
+            ));
+        }
         status_check(response.status())?;
         capped(response, MAX_IMAGE).await
     }
@@ -299,6 +440,16 @@ impl Catalog {
             .into_iter()
             .max_by_key(|(asset, _)| asset.score)
             .map(|(_, selected)| selected))
+    }
+}
+fn original_selection(game: u32, asset: Original) -> Selected {
+    Selected {
+        game,
+        provider: "steam",
+        provider_id: asset.id,
+        slot: asset.slot,
+        url: asset.url,
+        credit: None,
     }
 }
 fn status_check(status: StatusCode) -> Result<()> {
@@ -411,16 +562,100 @@ mod tests {
             r#"{"success":true,"data":[{"id":17,"url":"https://cdn2.steamgriddb.com/grid/a.webp","thumb":"https://cdn2.steamgriddb.com/grid_thumb/a.webp","width":600,"height":900,"author":{"name":"Fixture"}},{"id":18,"url":"https://cdn2.steamgriddb.com.invalid/img.png"}]}"#,
         );
         let result = client
-            .gallery(TOKEN, 22, Slot::Grid, 1, "animated")
+            .community_gallery(TOKEN, 22, Slot::Grid, 1, "animated")
             .await
             .unwrap();
         assert_eq!(result.choices.len(), 1);
         let choice = client.selected(&result.choices[0].token).unwrap();
-        assert_eq!(choice.id, 17);
+        assert_eq!(choice.provider_id, "17");
         assert_eq!(choice.game, 22);
         let request = http.join().unwrap();
         assert!(request.contains("/grids/game/22?"));
         assert!(request.contains("page=0") && request.contains("types=animated"));
+    }
+    #[tokio::test]
+    async fn wide_gallery_requests_only_landscape_grid_dimensions() {
+        let (client, http) = reply(
+            "200 OK",
+            r#"{"success":true,"data":[{"id":17,"url":"https://cdn2.steamgriddb.com/grid/a.webp","width":460,"height":215},{"id":18,"url":"https://cdn2.steamgriddb.com/grid/b.webp","width":920,"height":430}]}"#,
+        );
+        let result = client
+            .community_gallery(TOKEN, 37804, Slot::Wide, 1, "all")
+            .await
+            .unwrap();
+        assert_eq!(
+            result
+                .choices
+                .iter()
+                .map(|choice| (choice.width, choice.height))
+                .collect::<Vec<_>>(),
+            [(460, 215), (920, 430)]
+        );
+        let request = http.join().unwrap();
+        let target = request
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .nth(1)
+            .unwrap();
+        let url = Url::parse(&format!("http://localhost{target}")).unwrap();
+        assert_eq!(url.path(), "/api/v2/grids/game/37804");
+        let dimensions = url
+            .query_pairs()
+            .find(|(key, _)| key == "dimensions")
+            .unwrap()
+            .1;
+        assert_eq!(dimensions, "460x215,920x430");
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Requires a SteamGridDB key saved in Lumora and network access"]
+    async fn live_mirrors_edge_catalyst_wide_gallery() {
+        let key = crate::credentials::read()
+            .expect("Windows Credential Manager is unavailable")
+            .expect("SteamGridDB key has not been saved in Lumora");
+        let client = Catalog::new().unwrap();
+        let page = client
+            .community_gallery(&key, 37804, Slot::Wide, 1, "all")
+            .await
+            .unwrap();
+        assert!(!page.choices.is_empty());
+        let dimensions: std::collections::BTreeSet<_> = page
+            .choices
+            .iter()
+            .map(|choice| (choice.width, choice.height))
+            .collect();
+        assert!(dimensions
+            .iter()
+            .all(|size| matches!(size, (460, 215) | (920, 430))));
+        println!(
+            "Mirror's Edge: Catalyst: {} wide covers, dimensions {dimensions:?}",
+            page.choices.len()
+        );
+        for slot in Slot::ALL {
+            let page = client.gallery(&key, 37804, slot, 1, "all").await.unwrap();
+            let first = page
+                .choices
+                .first()
+                .expect("expected at least one Steam original");
+            assert_eq!(first.provider, "steam");
+            let selected = client.selected(&first.token).unwrap();
+            let bytes = client.download(&selected).await.unwrap();
+            assert!(
+                crate::artwork::Picture::prepare(bytes, slot).is_ok(),
+                "{slot:?} original should decode"
+            );
+            println!("{slot:?}: validated {} from Steam CDN", first.provider_id);
+        }
+        let animated = client
+            .gallery(&key, 37804, Slot::Wide, 1, "animated")
+            .await
+            .unwrap();
+        assert!(animated
+            .choices
+            .iter()
+            .all(|choice| choice.provider != "steam"));
     }
     #[tokio::test]
     async fn handles_expired_keys_throttling_and_empty_results() {

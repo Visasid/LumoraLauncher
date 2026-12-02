@@ -196,6 +196,7 @@ export function ArtworkStudio({
           </button>
         )}
         {current?.credit && <small>Автор: {current.credit}</small>}
+        {current?.provider === "steam" && <small>Оригинал Steam</small>}
       </div>
       <div className="art-catalog">
         <h3>SteamGridDB</h3>
@@ -344,8 +345,8 @@ export function ArtworkStudio({
                   key={choice.token}
                   disabled={working}
                   aria-pressed={
-                    current?.provider === "steamgriddb" &&
-                    current?.providerId === String(choice.id)
+                    current?.provider === choice.provider &&
+                    current?.providerId === choice.providerId
                   }
                   onClick={() =>
                     void change(async () => {
@@ -366,10 +367,25 @@ export function ArtworkStudio({
                       ? choice.width + " × " + choice.height
                       : "Применить"}
                   </span>
-                  <small>{choice.credit || "SteamGridDB"}</small>
+                  <small
+                    className={
+                      choice.provider === "steam"
+                        ? "art-source-steam"
+                        : undefined
+                    }
+                  >
+                    {choice.provider === "steam"
+                      ? "Оригинал Steam"
+                      : choice.credit || "SteamGridDB"}
+                  </small>
                 </button>
               ))}
             </div>
+            {results?.notice && (
+              <p className="editor-error" role="alert">
+                {results.notice}
+              </p>
+            )}
             {!pending &&
               !working &&
               !error &&

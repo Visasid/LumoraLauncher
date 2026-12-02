@@ -332,8 +332,19 @@ test("artwork studio disambiguates SteamGridDB matches and saves without exposin
               hasMore: false,
               choices: [
                 {
+                  token: "steam-original",
+                  provider: "steam",
+                  providerId: "220:1x",
+                  preview: "/art/rpg-cover.webp",
+                  width: 600,
+                  height: 900,
+                  mime: "image/webp",
+                  credit: null,
+                },
+                {
                   token: "asset-ticket",
-                  id: 42,
+                  provider: "steamgriddb",
+                  providerId: "42",
                   preview: "/art/space-cover.webp",
                   width: 600,
                   height: 900,
@@ -389,7 +400,10 @@ test("artwork studio disambiguates SteamGridDB matches and saves without exposin
     editor.getByRole("button", { name: /Half-Life: Source/ }),
   ).toBeVisible();
   await editor.getByRole("button", { name: /Half-Life 2/ }).click();
-  await editor.getByRole("button", { name: /600 × 900/ }).click();
+  await expect(editor.locator(".art-result").first()).toContainText(
+    "Оригинал Steam",
+  );
+  await editor.getByRole("button", { name: /Авторы теста/ }).click();
   await expect(
     editor.getByText("Изображение сохранено и доступно офлайн."),
   ).toBeVisible();

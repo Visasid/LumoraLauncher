@@ -30,7 +30,8 @@ export interface Match {
 }
 export interface Choice {
   token: string;
-  id: number;
+  provider: "steam" | "steamgriddb";
+  providerId: string;
   preview: string;
   width: number;
   height: number;
@@ -40,6 +41,7 @@ export interface Choice {
 export interface ArtPage {
   choices: Choice[];
   hasMore: boolean;
+  notice?: string | null;
 }
 export type ArtFilter = "all" | "static" | "animated";
 

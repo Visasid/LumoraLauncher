@@ -121,8 +121,8 @@ async fn save_selected(
             slot,
             picture,
             Origin {
-                provider: "steamgriddb",
-                provider_id: Some(choice.id.to_string()),
+                provider: choice.provider,
+                provider_id: Some(choice.provider_id),
                 credit: choice.credit,
             },
         )
@@ -172,8 +172,19 @@ pub async fn art_recommend(
                     continue;
                 }
                 let result = async {
+                    let original_error = if let Some(original) =
+                        catalog.preferred_original(&key, game, slot).await
+                    {
+                        match save_selected(state.inner().clone(), id.clone(), original, true).await
+                        {
+                            Ok(index) => return Ok(Some(index)),
+                            Err(error) => Some(error),
+                        }
+                    } else {
+                        None
+                    };
                     let Some(choice) = catalog.recommended(&key, game, slot).await? else {
-                        return Ok(None);
+                        return original_error.map_or(Ok(None), Err);
                     };
                     save_selected(state.inner().clone(), id.clone(), choice, true)
                         .await
