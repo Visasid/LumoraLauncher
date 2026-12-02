@@ -204,9 +204,9 @@ impl Picture {
             (file.clone(), encode(image.thumbnail(w, h))?),
             (thumbnail.clone(), encode(image.thumbnail(576, 576))?),
         ];
-        let animation = if animated && matches!(slot, Slot::Grid | Slot::Wide) {
+        let animation = if animated && matches!(slot, Slot::Grid | Slot::Wide | Slot::Hero) {
             if image.width() > 1920 || image.height() > 1920 {
-                return Err("Анимированная обложка должна помещаться в 1920 × 1920.".into());
+                return Err("Анимированное изображение должно помещаться в 1920 × 1920.".into());
             }
             let name = format!(
                 "{hash}-motion.{}",
@@ -255,7 +255,7 @@ impl Picture {
     }
 }
 
-fn owned_name(name: &str) -> bool {
+pub(crate) fn owned_name(name: &str) -> bool {
     name.split_once('-').is_some_and(|(hash, variant)| {
         hash.len() == 64
             && hash.bytes().all(|c| c.is_ascii_hexdigit())

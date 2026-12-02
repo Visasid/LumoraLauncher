@@ -1,0 +1,345 @@
+use crate::{
+    artwork::owned_name,
+    db::{Database, Result},
+    library::text_error,
+    with_database, AppState,
+};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{Read, Seek},
+    path::{Path, PathBuf},
+};
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct Appearance {
+    pub accent: Option<String>,
+    pub parallax: Option<u8>,
+    pub live_background: Option<bool>,
+    pub zoom: Option<u8>,
+    pub background_x: Option<u8>,
+    pub background_y: Option<u8>,
+    pub darkness: Option<u8>,
+    pub logo_size: Option<u8>,
+    pub center_logo: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GameAppearance {
+    pub options: Appearance,
+    pub video: Option<String>,
+}
+
+impl Appearance {
+    fn validate(&self) -> Result<()> {
+        let accent_ok = self.accent.as_deref().is_none_or(|value| {
+            value.len() == 7
+                && value.starts_with('#')
+                && value.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+        });
+        if !accent_ok
+            || self.parallax.is_some_and(|n| n > 100)
+            || self.zoom.is_some_and(|n| !(100..=150).contains(&n))
+            || self.background_x.is_some_and(|n| n > 100)
+            || self.background_y.is_some_and(|n| n > 100)
+            || self.darkness.is_some_and(|n| n > 65)
+            || self.logo_size.is_some_and(|n| !(60..=140).contains(&n))
+        {
+            return Err("Параметры оформления выходят за допустимый диапазон.".into());
+        }
+        Ok(())
+    }
+}
+
+fn video_name(value: &str) -> bool {
+    value.rsplit_once('.').is_some_and(|(stem, ext)| {
+        matches!(ext, "mp4" | "webm")
+            && stem.len() == 32
+            && stem.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
+impl Database {
+    pub fn appearances(&self) -> Result<BTreeMap<String, GameAppearance>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT game_id,overrides FROM game_appearance")
+            .map_err(text_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(text_error)?;
+        let mut result = BTreeMap::new();
+        for row in rows {
+            let (id, raw) = row.map_err(text_error)?;
+            if let Ok(mut appearance) = serde_json::from_str::<GameAppearance>(&raw) {
+                if appearance.options.validate().is_err() {
+                    continue;
+                }
+                appearance.video = appearance.video.filter(|name| video_name(name));
+                result.insert(id, appearance);
+            }
+        }
+        Ok(result)
+    }
+
+    fn update_appearance(
+        &self,
+        id: &str,
+        options: Option<Appearance>,
+        video: Option<Option<String>>,
+    ) -> Result<GameAppearance> {
+        self.require_game(id)?;
+        let raw: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT overrides FROM game_appearance WHERE game_id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(text_error)?;
+        let mut value: GameAppearance = raw
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        if let Some(options) = options {
+            options.validate()?;
+            value.options = options;
+        }
+        if let Some(video) = video {
+            value.video = video;
+        }
+        value.video = value.video.filter(|name| video_name(name));
+        if value == GameAppearance::default() {
+            self.connection
+                .execute("DELETE FROM game_appearance WHERE game_id=?1", [id])
+                .map_err(text_error)?;
+        } else {
+            let raw = serde_json::to_string(&value).map_err(text_error)?;
+            self.connection
+                .execute(
+                    "INSERT INTO game_appearance(game_id,overrides) VALUES (?1,?2)
+                ON CONFLICT(game_id) DO UPDATE SET overrides=excluded.overrides",
+                    params![id, raw],
+                )
+                .map_err(text_error)?;
+        }
+        Ok(value)
+    }
+
+    fn palette_file(&self, id: &str) -> Result<Option<String>> {
+        self.connection
+            .query_row(
+                "SELECT thumbnail_path FROM media WHERE game_id=?1 AND owned_cache=1 AND
+            artwork_slot IN ('hero','wide','grid') AND thumbnail_path IS NOT NULL
+            ORDER BY CASE artwork_slot WHEN 'hero' THEN 0 WHEN 'wide' THEN 1 ELSE 2 END LIMIT 1",
+                [id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(text_error)
+            .map(|value| value.filter(|name| owned_name(name)))
+    }
+}
+
+fn import_video(path: &Path, root: &Path) -> Result<String> {
+    const MAX_VIDEO: u64 = 150 * 1024 * 1024;
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mut source = File::open(path).map_err(text_error)?;
+    if source.metadata().map_err(text_error)?.len() > MAX_VIDEO {
+        return Err("Видеофон должен занимать не больше 150 МБ.".into());
+    }
+    let mut header = [0; 12];
+    source
+        .read_exact(&mut header)
+        .map_err(|_| "Файл видео повреждён.".to_string())?;
+    let valid = match ext.as_str() {
+        "mp4" => &header[4..8] == b"ftyp",
+        "webm" => header.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]),
+        _ => false,
+    };
+    if !valid {
+        return Err("Выберите видео MP4 или WebM.".into());
+    }
+    source.rewind().map_err(text_error)?;
+    fs::create_dir_all(root).map_err(text_error)?;
+    let hash = uuid::Uuid::new_v4().simple().to_string();
+    let name = format!("{hash}.{ext}");
+    let staging = root.join(format!(".{hash}.tmp"));
+    let result = (|| {
+        let mut out = File::create_new(&staging).map_err(text_error)?;
+        if std::io::copy(&mut source.take(MAX_VIDEO + 1), &mut out).map_err(text_error)? > MAX_VIDEO
+        {
+            return Err("Видеофон должен занимать не больше 150 МБ.".into());
+        }
+        out.sync_data().map_err(text_error)?;
+        drop(out);
+        fs::rename(&staging, root.join(&name)).map_err(text_error)
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_file(staging);
+        return Err(error);
+    }
+    Ok(name)
+}
+
+fn palette(path: PathBuf) -> Option<String> {
+    let mut image = image::ImageReader::open(path).ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(1024);
+    limits.max_image_height = Some(1024);
+    limits.max_alloc = Some(8 * 1024 * 1024);
+    image.limits(limits);
+    let sample = image.decode().ok()?.thumbnail(56, 56).into_rgba8();
+    let mut buckets = [(0.0_f32, 0.0_f32, 0.0_f32); 12];
+    for [r, g, b, a] in sample.pixels().map(|pixel| pixel.0) {
+        let [r, g, b] = [r, g, b].map(|n| f32::from(n) / 255.0);
+        let high = r.max(g).max(b);
+        let low = r.min(g).min(b);
+        let delta = high - low;
+        let light = (high + low) / 2.0;
+        if a < 160 || delta < 0.10 || !(0.14..=0.89).contains(&light) {
+            continue;
+        }
+        let sector = if high == r {
+            (g - b) / delta
+        } else if high == g {
+            (b - r) / delta + 2.0
+        } else {
+            (r - g) / delta + 4.0
+        };
+        let hue = (sector * 60.0).rem_euclid(360.0);
+        let weight = delta * (1.0 - (light - 0.53).abs());
+        let angle = hue.to_radians();
+        let bucket = &mut buckets[((hue + 15.0) / 30.0) as usize % 12];
+        bucket.0 += weight;
+        bucket.1 += angle.cos() * weight;
+        bucket.2 += angle.sin() * weight;
+    }
+    let (weight, x, y) = buckets.into_iter().max_by(|a, b| a.0.total_cmp(&b.0))?;
+    (weight >= 1.0).then(|| {
+        format!(
+            "hsl({:.0} 73% 75%)",
+            y.atan2(x).to_degrees().rem_euclid(360.0)
+        )
+    })
+}
+
+#[tauri::command]
+pub async fn appearance_save(
+    state: State<'_, AppState>,
+    id: String,
+    options: Appearance,
+) -> Result<GameAppearance> {
+    with_database(state.inner().clone(), move |db| {
+        db.update_appearance(&id, Some(options), None)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn appearance_palette(state: State<'_, AppState>, id: String) -> Result<Option<String>> {
+    let state = state.inner().clone();
+    let Some(file) = with_database(state.clone(), move |db| db.palette_file(&id)).await? else {
+        return Ok(None);
+    };
+    let path = state.directory.join("artwork").join(file);
+    tauri::async_runtime::spawn_blocking(move || palette(path))
+        .await
+        .map_err(text_error)
+}
+
+#[tauri::command]
+pub async fn appearance_video(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    id: String,
+    remove: bool,
+) -> Result<Option<GameAppearance>> {
+    let state = state.inner().clone();
+    if remove {
+        return with_database(state, move |db| {
+            db.update_appearance(&id, None, Some(None)).map(Some)
+        })
+        .await;
+    }
+    let key = id.clone();
+    with_database(state.clone(), move |db| db.require_game(&key)).await?;
+    let folder = state.directory.join("backgrounds");
+    let root = folder.clone();
+    let name = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .add_filter("Видео", &["mp4", "webm"])
+            .blocking_pick_file()
+            .map(|path| import_video(&path.into_path().map_err(text_error)?, &folder))
+            .transpose()
+    })
+    .await
+    .map_err(text_error)??;
+    let Some(name) = name else {
+        return Ok(None);
+    };
+    let candidate = name.clone();
+    let saved = with_database(state, move |db| {
+        db.update_appearance(&id, None, Some(Some(candidate)))
+    })
+    .await;
+    if saved.is_err() {
+        let _ = fs::remove_file(root.join(name));
+    }
+    saved.map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appearance_persistence_keeps_video_when_options_change() {
+        let db = Database::initialize(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
+        let name = format!("{}.mp4", "a".repeat(32));
+        db.update_appearance("rpg", None, Some(Some(name.clone())))
+            .unwrap();
+        let options = Appearance {
+            accent: Some("#ac98ed".into()),
+            parallax: Some(0),
+            zoom: Some(120),
+            ..Default::default()
+        };
+        db.update_appearance("rpg", Some(options.clone()), None)
+            .unwrap();
+        let db = Database::initialize(db.connection).unwrap();
+        assert_eq!(
+            db.appearances().unwrap()["rpg"],
+            GameAppearance {
+                options,
+                video: Some(name)
+            }
+        );
+        assert!(db
+            .update_appearance(
+                "rpg",
+                Some(Appearance {
+                    zoom: Some(42),
+                    ..Default::default()
+                }),
+                None
+            )
+            .is_err());
+        db.update_appearance("rpg", Some(Appearance::default()), Some(None))
+            .unwrap();
+        assert!(db.appearances().unwrap().is_empty());
+    }
+}

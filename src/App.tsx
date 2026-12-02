@@ -6,7 +6,6 @@ import {
   useState,
 } from "react";
 import type { CSSProperties, MouseEvent } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   BarChart3,
   BookOpen,
@@ -36,6 +35,9 @@ import {
 } from "lucide-react";
 import { Boot } from "./components/Boot";
 import { Home } from "./components/Home";
+import { GameBackdrop } from "./components/GameBackdrop";
+import { GameAppearanceSettings } from "./components/GameAppearanceSettings";
+import { usePalette } from "./lib/appearance";
 import { SettingsView } from "./components/SettingsView";
 import { Browse } from "./components/Browse";
 import { ArtworkStudio } from "./components/ArtworkStudio";
@@ -46,7 +48,7 @@ import { AchievementPanel } from "./components/AchievementPanel";
 import { AchievementStatistics, AchievementToast, AchievementWidget } from "./components/AchievementWidgets";
 import { achievements } from "./lib/achievements";
 import type { Award, Overview } from "./lib/achievements";
-import { artKeyStatus, artUrl } from "./lib/artwork";
+import { artKeyStatus, artUrl, videoUrl } from "./lib/artwork";
 import type { ArtworkIndex } from "./lib/artwork";
 import {
   blankGame,
@@ -80,6 +82,7 @@ const pages = [
 ] as const;
 type Page = (typeof pages)[number][0];
 type Overlay = "art" | "details" | null;
+const motionPreference = "(prefers-reduced-motion: reduce)";
 function playStartup() {
   const sound = new Audio("/sound/startup.wav");
   sound.volume = 0.42;
@@ -99,7 +102,7 @@ export function App() {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(
     null,
   );
-  const [badHero, setBadHero] = useState("");
+  const [foreground, setForeground] = useState(() => !document.hidden);
   const [editor, setEditor] = useState<{ id?: string; game: GameInput } | null>(
     null,
   );
@@ -124,7 +127,14 @@ export function App() {
   const slot = useRef<HTMLSpanElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const modal = useRef<HTMLDialogElement>(null);
-  const systemReduced = useReducedMotion();
+  const [systemReduced, setSystemReduced] = useState(() => matchMedia(motionPreference).matches);
+  useEffect(() => {
+    const query = matchMedia(motionPreference);
+    const change = (event: MediaQueryListEvent) => setSystemReduced(event.matches);
+    setSystemReduced(query.matches);
+    query.addEventListener("change", change);
+    return () => query.removeEventListener("change", change);
+  }, []);
   const pinned = new Set(data.library.pinned);
   const hidden = new Set(data.library.hidden);
   const homeGames = data.games
@@ -144,8 +154,11 @@ export function App() {
     setAchievementId(id);
   };
   const media = data.artwork[game.id]?.assets;
+  const appearance = data.appearance?.[game.id];
+  const options = appearance?.options ?? {};
   const customHero = artUrl(media?.hero?.file);
-  const hero = customHero && customHero !== badHero ? customHero : game.hero;
+  const hero = customHero ?? game.hero;
+  const showHero = page === "home" && homeGames.length > 0;
   const active = new Set(
     data.library.sessions
       .filter((s) => s.status === "active")
@@ -155,6 +168,42 @@ export function App() {
   const reduced = Boolean(systemReduced || settings.reducedMotion);
   const smooth = !reduced && settings.transitions;
   const coverMotion = reduced ? "off" : settings.coverMotion;
+  const derivedAccent = usePalette(game.id, (media?.hero ?? media?.wide ?? media?.grid)?.thumbnail,
+    canManage && foreground && showHero && settings.adaptiveColors && !options.accent);
+  const accent = showHero
+    ? options.accent ?? (settings.adaptiveColors ? derivedAccent ?? game.accent : "#c4b5fd")
+    : "#c4b5fd";
+  useEffect(() => {
+    let active = true;
+    function update() {
+      if (document.hidden) {
+        setForeground(false);
+      } else if (windowHandle) {
+        void windowHandle.isMinimized().then(minimized => {
+          if (active) setForeground(!minimized && !document.hidden);
+        }).catch(() => active && setForeground(!document.hidden));
+      } else {
+        setForeground(true);
+      }
+    }
+    let check: number;
+    function checkWindow() {
+      window.clearTimeout(check);
+      check = window.setTimeout(update, 100);
+    }
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", checkWindow);
+    const stop = windowHandle?.onResized(checkWindow);
+    return () => {
+      active = false;
+      window.clearTimeout(check);
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", checkWindow);
+      void stop?.then(unlisten => unlisten()).catch(() => {});
+    };
+  }, []);
   const changeArtwork = (artwork: ArtworkIndex) => {
     if (artId && artwork[artId]?.matchId !== data.artwork[artId]?.matchId) {
       void achievements.infer(artId).catch(() => {});
@@ -452,27 +501,23 @@ export function App() {
       }
       style={
         {
-          "--accent": settings.adaptiveColors ? game.accent : "#c4b5fd",
+          "--accent": accent,
           "--scale": settings.uiScale / 100,
         } as CSSProperties
       }
     >
-      <div className="backdrop" aria-hidden="true">
-        <AnimatePresence initial={false}>
-          {page === "home" && homeGames.length > 0 && badHero !== hero && (
-            <motion.img
-              key={hero}
-              src={hero}
-              alt=""
-              onError={() => setBadHero(hero)}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: smooth ? 0.42 : 0 }}
-            />
-          )}
-        </AnimatePresence>
-      </div>
+      <GameBackdrop
+        hero={hero}
+        fallback={game.hero}
+        animation={artUrl(media?.hero?.animation)}
+        video={videoUrl(appearance?.video)}
+        active={showHero}
+        smooth={smooth}
+        foreground={foreground}
+        live={!reduced && (options.liveBackground ?? settings.liveBackgrounds)}
+        parallax={reduced ? 0 : options.parallax ?? settings.parallax}
+        options={options}
+      />
       <div className="scrim" />
       <header className="top" data-tauri-drag-region>
         <button
@@ -552,6 +597,7 @@ export function App() {
             games={homeGames}
             artwork={data.artwork}
             coverMotion={coverMotion}
+            appearance={options}
             game={game}
             widgets={settings.showWidgets}
             smooth={smooth}
@@ -877,6 +923,15 @@ export function App() {
             navigate("settings");
           }}
           update={changeArtwork}
+          appearance={<GameAppearanceSettings
+            id={artworkGame.id}
+            value={data.appearance?.[artworkGame.id]}
+            defaultParallax={settings.parallax}
+            update={value => setData(current => ({
+              ...current,
+              appearance: { ...current.appearance, [artworkGame.id]: value },
+            }))}
+          />}
         />
       )}
       {achievementGame && shownAchievements && <AchievementPanel key={achievementGame.id}

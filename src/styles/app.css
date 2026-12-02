@@ -1,4 +1,9 @@
 @import "tailwindcss";
+@property --accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c4b5fd;
+}
 .demo-play:disabled {
   min-width: 8.4em;
   opacity: 0.72;
@@ -75,7 +80,10 @@ button img {
   font-size: calc(15px * var(--scale));
 }
 .backdrop,
-.backdrop img,
+.backdrop-position,
+.backdrop-media,
+.backdrop-media > :is(img, video),
+.backdrop-shade,
 .scrim {
   position: absolute;
   inset: 0;
@@ -86,9 +94,24 @@ button img {
 .backdrop {
   z-index: -3;
 }
-.backdrop img {
+.backdrop-media > :is(img, video) {
   object-fit: cover;
-  object-position: 65% 46%;
+  object-position: var(--hero-position, 65% 46%);
+}
+.backdrop-shade {
+  background: #080912;
+}
+.animated.app {
+  transition: --accent 340ms ease;
+}
+.backdrop-media > .live-backdrop {
+  opacity: 0;
+}
+.backdrop-media > .live-backdrop-visible {
+  opacity: 1;
+}
+.animated .live-backdrop {
+  transition: opacity 280ms ease;
 }
 .scrim {
   z-index: -2;
@@ -348,6 +371,14 @@ kbd {
   margin: 0.08em 0 0.04em;
   color: #fffbfa;
   text-shadow: 0 4px 22px #090a12a0;
+  transform-origin: left center;
+}
+.hero-copy[data-center-logo="true"] .wordmark {
+  text-align: center;
+  transform-origin: center center;
+}
+.hero-copy[data-center-logo="true"] .game-logo {
+  margin-inline: auto;
 }
 .space,
 .cyber,
@@ -1468,6 +1499,27 @@ dialog::backdrop {
   color: #cfc2e5;
   margin-bottom: 15px;
 }
+.game-appearance-settings {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #29263cb0;
+}
+.game-appearance-settings > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.game-appearance-settings > summary::after {
+  content: "›";
+  margin-left: auto;
+}
+.game-appearance-settings[open] > summary::after { transform: rotate(90deg); }
+.game-appearance-settings input[type="color"] { width: 2.2em; height: 1.7em; cursor: pointer; }
+.game-appearance-settings .art-actions small { display: inline-flex; align-items: center; gap: 4px; }
 .art-slots {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

@@ -6,12 +6,14 @@ type SwitchKey =
   | "adaptiveColors"
   | "glass"
   | "showWidgets"
+  | "liveBackgrounds"
   | "startupSound";
 const switches: [SwitchKey, string][] = [
   ["adaptiveColors", "Акцент в цвет игры"],
   ["transitions", "Плавная смена оформления"],
   ["glass", "Размытие панелей"],
   ["showWidgets", "Виджеты на главной"],
+  ["liveBackgrounds", "Живые фоны игр"],
   ["reducedMotion", "Уменьшенное движение"],
   ["startupSound", "Звук запуска"],
 ];
@@ -64,6 +66,14 @@ export function SettingsView({
               />
             </label>
           ))}
+          <label className="setting">
+            <span>Интенсивность параллакса</span>
+            <span className="inline">
+              <input type="range" min={0} max={100} value={settings.parallax}
+                onChange={(e) => change({ ...settings, parallax: e.target.valueAsNumber })} />
+              <span className="setting-value" aria-hidden="true">{settings.parallax}%</span>
+            </span>
+          </label>
           <div className="setting">
             <span className="inline">
               <Sparkles /> Анимация запуска

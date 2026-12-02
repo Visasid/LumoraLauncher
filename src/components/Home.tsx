@@ -21,6 +21,7 @@ import type { Settings } from "../lib/platform";
 import { ArtImage } from "./ArtImage";
 import { complete } from "../lib/achievements";
 import type { Overview } from "../lib/achievements";
+import type { Appearance } from "../lib/appearance";
 import type { ReactNode } from "react";
 
 export interface HomeProps {
@@ -41,6 +42,7 @@ export interface HomeProps {
   favorites: () => void;
   achievements?: Overview;
   achievementWidget?: ReactNode;
+  appearance?: Appearance;
 }
 export function Home({
   games,
@@ -60,6 +62,7 @@ export function Home({
   favorites,
   achievements,
   achievementWidget,
+  appearance,
 }: HomeProps) {
   const strip = useRef<HTMLDivElement>(null);
   const index = games.findIndex((g) => g.id === game.id);
@@ -160,11 +163,13 @@ export function Home({
           <ChevronRight />
         </button>
       </section>
-      <section className="hero-copy" key={game.id}>
+      <section className="hero-copy" key={game.id} data-center-logo={appearance?.centerLogo}>
         <div className="genre">
           <span /> {game.genre}
         </div>
-        <h1 className={"wordmark " + game.wordmark}>
+        <h1 className={"wordmark " + game.wordmark} style={{
+          scale: (appearance?.logoSize ?? 100) / 100,
+        }}>
           {logo && logo !== invalidLogo ? (
             <img
               className="game-logo"

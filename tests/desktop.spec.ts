@@ -1,6 +1,21 @@
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 const shots = "docs/screenshots";
+test("parallax follows the pointer and respects the saved intensity and reduced motion", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".boot")).toHaveCount(0);
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await page.getByRole("slider", { name: "Интенсивность параллакса" }).press("End");
+  await page.getByRole("button", { name: "Главная", exact: true }).click();
+  const backdrop = page.locator(".backdrop-position");
+  await page.mouse.move(1250, 700);
+  await expect.poll(() => backdrop.evaluate(node => new DOMMatrix(getComputedStyle(node).transform).m41)).toBeGreaterThan(7);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(() => backdrop.evaluate(node => new DOMMatrix(getComputedStyle(node).transform).m41)).toBeCloseTo(0);
+  await page.reload();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await expect(page.getByRole("slider", { name: "Интенсивность параллакса" })).toHaveValue("100");
+});
 test("eight complete games, selection, favorites and search survive reload", async ({
   page,
 }) => {

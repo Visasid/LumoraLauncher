@@ -32,6 +32,7 @@ import type {
   Slot,
 } from "../lib/artwork";
 import type { Game } from "../lib/platform";
+import type { ReactNode } from "react";
 
 interface Props {
   game: Game;
@@ -40,6 +41,7 @@ interface Props {
   close: () => void;
   settings: () => void;
   update: (next: ArtworkIndex) => void;
+  appearance?: ReactNode;
 }
 
 export function ArtworkStudio({
@@ -49,6 +51,7 @@ export function ArtworkStudio({
   close,
   settings,
   update,
+  appearance,
 }: Props) {
   const existing = artwork[game.id];
   const [query, setQuery] = useState(game.title);
@@ -142,6 +145,7 @@ export function ArtworkStudio({
   return (
     <EditorDialog name="Оформление игры" close={close} className="art-studio">
       <p className="art-game-title">{game.title}</p>
+      {appearance}
       <div className="art-slots" aria-label="Тип изображения">
         {artSlots.map(([key, label]) => (
           <button

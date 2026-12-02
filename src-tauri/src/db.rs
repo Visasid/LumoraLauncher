@@ -34,6 +34,10 @@ pub struct Settings {
     pub startup_sound: bool,
     #[serde(default)]
     pub cover_motion: CoverMotion,
+    #[serde(default = "default_parallax")]
+    pub parallax: u8,
+    #[serde(default = "sound_enabled")]
+    pub live_backgrounds: bool,
     pub ui_scale: u16,
 }
 
@@ -57,6 +61,9 @@ pub enum CoverMotion {
 fn sound_enabled() -> bool {
     true
 }
+fn default_parallax() -> u8 {
+    25
+}
 
 impl Default for Settings {
     fn default() -> Self {
@@ -69,6 +76,8 @@ impl Default for Settings {
             show_widgets: true,
             startup_sound: true,
             cover_motion: CoverMotion::Selected,
+            parallax: default_parallax(),
+            live_backgrounds: true,
             ui_scale: 100,
         }
     }
@@ -78,6 +87,9 @@ impl Settings {
     pub fn validate(&self) -> Result<()> {
         if !(85..=115).contains(&self.ui_scale) {
             return Err("Масштаб интерфейса должен быть от 85 до 115 %.".into());
+        }
+        if self.parallax > 100 {
+            return Err("Интенсивность параллакса должна быть от 0 до 100 %.".into());
         }
         Ok(())
     }
@@ -91,6 +103,7 @@ pub struct Bootstrap {
     pub selected_id: String,
     pub library: crate::library::Library,
     pub artwork: crate::artwork::ArtworkIndex,
+    pub appearance: std::collections::BTreeMap<String, crate::appearance::GameAppearance>,
 }
 
 pub(crate) const SCHEMA_VERSION: i64 = 4;
@@ -189,6 +202,7 @@ impl Database {
             selected_id,
             library: self.library()?,
             artwork: self.artwork()?,
+            appearance: self.appearances()?,
         })
     }
 

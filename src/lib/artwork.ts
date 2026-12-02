@@ -45,15 +45,16 @@ export interface ArtPage {
 }
 export type ArtFilter = "all" | "static" | "animated";
 
-let cachePath: string | undefined;
+let cacheRoot: string | undefined;
+let cacheSeparator = "/";
 let initializing: Promise<void> | undefined;
 export function initializeArtwork() {
   initializing ??= appDataDir()
     .then((path) => {
       if (typeof path === "string") {
         const separator = path.includes("\\") ? "\\" : "/";
-        cachePath =
-          path.replace(/[\\/]+$/, "") + separator + "artwork" + separator;
+        cacheSeparator = separator;
+        cacheRoot = path.replace(/[\\/]+$/, "") + separator;
       }
     })
     .catch(() => {
@@ -63,12 +64,17 @@ export function initializeArtwork() {
 }
 export function artUrl(file?: string | null) {
   if (
-    !cachePath ||
+    !cacheRoot ||
     !file ||
     !/^[a-f0-9]{64}-(?:thumb\.webp|full\.webp|motion\.(?:webp|gif))$/.test(file)
   )
     return undefined;
-  return convertFileSrc(cachePath + file);
+  return convertFileSrc(cacheRoot + ["artwork", file].join(cacheSeparator));
+}
+export function videoUrl(file?: string | null) {
+  if (!cacheRoot || !file || !/^[a-f0-9]{32}\.(?:mp4|webm)$/.test(file))
+    return undefined;
+  return convertFileSrc(cacheRoot + ["backgrounds", file].join(cacheSeparator));
 }
 export const artKeyStatus = () => invoke<boolean>("art_key_status");
 export const artSetKey = (key: string | null) =>

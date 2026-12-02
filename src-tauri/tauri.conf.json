@@ -17,7 +17,7 @@
       "dragDropEnabled": true
     }],
     "security": {
-      "assetProtocol": { "enable": true, "scope": ["$APPDATA/artwork/*", "$APPDATA/achievement-assets/*"] },
+      "assetProtocol": { "enable": true, "scope": ["$APPDATA/artwork/*", "$APPDATA/achievement-assets/*", "$APPDATA/backgrounds/*"] },
       "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data: https://shared.steamstatic.com https://cdn.steamgriddb.com https://cdn2.steamgriddb.com https://steamgriddb.s3.amazonaws.com https://s3.amazonaws.com/steamgriddb/; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost; font-src 'self'; media-src 'self' asset: http://asset.localhost; object-src 'none'; frame-src 'none'"
     }
   },

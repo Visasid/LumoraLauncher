@@ -3,6 +3,7 @@ mod achievement_steam;
 #[cfg(test)]
 mod achievement_tests;
 mod achievements;
+mod appearance;
 mod art_commands;
 mod artwork;
 mod credentials;
@@ -142,6 +143,9 @@ pub fn run() {
             select_game,
             set_favorite,
             save_settings,
+            appearance::appearance_save,
+            appearance::appearance_palette,
+            appearance::appearance_video,
             library_commands::change_library,
             library_commands::launch_game,
             library_commands::read_game_file,
