@@ -277,12 +277,15 @@ kbd {
 }
 .strip {
   --slot-gap: clamp(8px, 0.85vw, 16px);
+  --slot-edge: clamp(14px, 1.25vw, 22px);
   display: flex;
   gap: var(--slot-gap);
   overflow-x: auto;
-  padding: 7px 5px 9px;
+  padding: 7px var(--slot-edge) 9px;
+  scroll-padding-inline: var(--slot-edge);
   scrollbar-width: none;
   flex: 1;
+  min-width: 0;
 }
 .rail-arrow {
   height: 2em;

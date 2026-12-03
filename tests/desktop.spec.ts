@@ -1,6 +1,47 @@
 import { test, expect } from "@playwright/test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import type { Game } from "../src/lib/platform";
 const shots = "docs/screenshots";
+
+test("the carousel frame clears both edges when scrolling to the first or last game", async ({ page }) => {
+  const catalog = JSON.parse(readFileSync(new URL("../src/lib/demo-library.json", import.meta.url), "utf8")) as Game[];
+  const games = [...catalog, ...catalog.slice(0, 2).map(game => ({
+    ...game, id: game.id + "-extra", title: game.title + " 2",
+  }))];
+  await page.addInitScript(games => {
+    sessionStorage.setItem("lumora.boot", "1");
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: "main" } },
+        transformCallback: () => 1,
+        invoke: async (command: string) => command === "bootstrap" ? {
+          games, selectedId: games[0].id, settings: { startupSound: false },
+          library: { entries: {}, collections: [], sessions: [], totals: {},
+            totalSeconds: 0, sessionCount: 0, pinned: [], hidden: [] },
+        } : undefined,
+      },
+    });
+  }, games);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.goto("/");
+  const strip = page.locator(".strip");
+  const edge = (side: "left" | "right") => strip.evaluate((node, side) => {
+    const frame = node.getBoundingClientRect();
+    const card = node.querySelector('[aria-pressed="true"]')!.getBoundingClientRect();
+    return side === "left" ? card.left - frame.left : frame.right - card.right;
+  }, side);
+  await expect(strip.locator(".tile").first()).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => edge("left")).toBeGreaterThanOrEqual(13);
+  await page.keyboard.press("ArrowLeft");
+  await expect(strip.locator(".tile").last()).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => edge("right")).toBeGreaterThanOrEqual(13);
+  await page.keyboard.press("ArrowRight");
+  await expect(strip.locator(".tile").first()).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => edge("left")).toBeGreaterThanOrEqual(13);
+});
+
 test("header follows the game accent and fades to the default on another tab", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".boot")).toHaveCount(0);
