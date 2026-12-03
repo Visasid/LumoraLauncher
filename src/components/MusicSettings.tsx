@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Music2, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, BookOpen, Music2, Plus, Search, Trash2 } from "lucide-react";
 import { audio, emptyPlaylist } from "../lib/audio";
 import type { AudioConfig, AudioStatus, Playlist } from "../lib/audio";
 import type { GameAppearance } from "../lib/appearance";
+import { music, appendTracks } from "../lib/soundtrack";
+import type { AssignCallback, Placement, Provider, ProviderSettings } from "../lib/soundtrack";
+import { SoundtrackBrowser } from "./SoundtrackBrowser";
 
-function PlaylistFields({ value, change, disabled, game = false, builtin = false }: {
-  value: Playlist; change: (value: Playlist) => void; disabled: boolean; game?: boolean; builtin?: boolean;
+function PlaylistFields({ value, change, disabled, browse, game = false, builtin = false }: {
+  value: Playlist; change: (value: Playlist) => void; disabled: boolean; browse: (provider: Provider) => void;
+  game?: boolean; builtin?: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -15,7 +19,10 @@ function PlaylistFields({ value, change, disabled, game = false, builtin = false
     setError("");
     try {
       const result = await audio.pick(32 - value.tracks.length);
-      if (result.tracks.length) change({ ...value, tracks: [...value.tracks, ...result.tracks] });
+      if (result.tracks.length) {
+        const extra = result.tracks.filter(track => !value.tracks.some(current => current.file === track.file));
+        if (extra.length) change(appendTracks(value, extra));
+      }
       setError(result.failures.join(" "));
     } catch (error) { setError(String(error)); }
     finally { setPending(false); }
@@ -44,12 +51,19 @@ function PlaylistFields({ value, change, disabled, game = false, builtin = false
     {game && <Volume label="Громкость музыки игры" value={value.volume} change={volume => change({ ...value, volume })} />}
     {value.tracks.length ? <ol className="music-tracks">
       {value.tracks.map((track, index) => <li key={track.file}>
-        <span className="music-track-title">{track.title}</span>
+        <span className="music-track-title">{track.title}
+          <small>{track.provider === "khinsider" ? "KHInsider" : "Локальный файл"}</small></span>
         <label className="music-track-start">
           <span>Начало, с</span>
           <input aria-label={"Начало, с — " + track.title} type="number" required min={0} max={21600}
             value={Number.isNaN(track.start) ? "" : track.start}
             onChange={e => change({ ...value, tracks: value.tracks.map((item, i) => i === index ? { ...item, start: e.target.valueAsNumber } : item) })} />
+        </label>
+        <label className="music-track-start">
+          <span>Громкость, %</span>
+          <input aria-label={"Громкость — " + track.title} type="number" required min={0} max={100}
+            value={Number.isNaN(track.volume) ? "" : track.volume ?? 100}
+            onChange={e => change({ ...value, tracks: value.tracks.map((item, i) => i === index ? { ...item, volume: e.target.valueAsNumber } : item) })} />
         </label>
         <div className="inline">
           <button type="button" className="icon" aria-label={"Выше — " + track.title} disabled={index === 0}
@@ -62,9 +76,13 @@ function PlaylistFields({ value, change, disabled, game = false, builtin = false
       </li>)}
     </ol> : <p className="settings-hint">{game ? "Используется общая музыка Lumora." :
       builtin ? "При пустом плейлисте играет «Ночное свечение»." : "Плейлист пуст."}</p>}
-    <button type="button" className="secondary" disabled={value.tracks.length >= 32} onClick={() => void pick()}>
-      <Plus /> Добавить MP3, WAV, OGG или FLAC
-    </button>
+    <div className="soundtrack-actions">
+      <button type="button" className="secondary" disabled={value.tracks.length >= 32} onClick={() => void pick()}>
+        <Plus /> Добавить из файла
+      </button>
+      <button type="button" className="secondary" onClick={() => browse("khinsider")}><Search /> Найти в KHInsider</button>
+      <button type="button" className="secondary" onClick={() => browse("local")}><BookOpen /> Музыкальная библиотека</button>
+    </div>
     {error && <p className="editor-error" role="alert">{error}</p>}
   </fieldset>;
 }
@@ -88,12 +106,63 @@ const switches = [
   ["rememberPosition", "Продолжать с прежней позиции"],
 ] as const;
 
-export function MusicSettings({ value, update }: { value: AudioConfig; update: (config: AudioConfig) => void }) {
+function ProviderControls() {
+  const [prefs, setPrefs] = useState<ProviderSettings>();
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const ticket = useRef<string>(undefined);
+  useEffect(() => {
+    let live = true;
+    void music.settings().then(value => { if (live) setPrefs(value); }).catch(problem => {
+      if (live) setError(String(problem));
+    });
+    return () => {
+      live = false;
+      if (ticket.current) void music.cancel(ticket.current).catch(() => {});
+    };
+  }, []);
+  async function save(check: boolean) {
+    if (!prefs) return;
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try {
+      await music.settings(prefs);
+      if (check) {
+        ticket.current = crypto.randomUUID();
+        await music.health(ticket.current);
+      }
+      setStatus(check ? "KHInsider доступен." : "Настройки провайдеров сохранены.");
+    } catch (problem) { setError(String(problem)); }
+    finally { ticket.current = undefined; setBusy(false); }
+  }
+  return <details className="game-appearance-settings">
+    <summary><Music2 /> Музыкальные провайдеры</summary>
+    {prefs && <>
+      <label className="setting"><span>KHInsider</span><input type="checkbox" className="switch" checked={prefs.khinsider}
+        onChange={event => setPrefs({ ...prefs, khinsider: event.target.checked })} disabled={busy} /></label>
+      <Volume label="Громкость предпрослушивания по умолчанию" value={prefs.previewVolume}
+        change={previewVolume => setPrefs({ ...prefs, previewVolume })} />
+      <div className="soundtrack-actions">
+        <button type="button" className="secondary" disabled={busy} onClick={() => void save(false)}>Сохранить провайдеры</button>
+        <button type="button" className="secondary" disabled={busy || !prefs.khinsider} onClick={() => void save(true)}>Проверить KHInsider</button>
+      </div>
+    </>}
+    {status && <p className="art-status" role="status">{status}</p>}
+    {error && <p className="editor-error" role="alert">{error}</p>}
+  </details>;
+}
+
+export function MusicSettings({ value, update, assigned }: {
+  value: AudioConfig; update: (config: AudioConfig) => void; assigned: AssignCallback;
+}) {
   const [draft, setDraft] = useState(value);
   const [audioState, setAudioState] = useState<AudioStatus>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [browser, setBrowser] = useState<Provider>();
 
   useEffect(() => {
     let active = true;
@@ -113,6 +182,17 @@ export function MusicSettings({ value, update }: { value: AudioConfig; update: (
       setStatus("Настройки звука сохранены.");
     } catch (error) { setError(String(error)); }
     finally { setBusy(false); }
+  }
+
+  async function add(destination: string | null, tracks: Placement[]) {
+    if (destination !== null) {
+      assigned(destination, await music.assign(destination, tracks));
+      return;
+    }
+    const next = { ...draft, playlist: appendTracks(draft.playlist, tracks) };
+    await audio.save(next);
+    setDraft(next);
+    update(next);
   }
 
   return <section className="settings-panel" aria-labelledby="music-title">
@@ -140,23 +220,27 @@ export function MusicSettings({ value, update }: { value: AudioConfig; update: (
       </label>
       <h3>Общий плейлист</h3>
       <PlaylistFields value={draft.playlist} change={playlist => setDraft({ ...draft, playlist })} disabled={busy}
-        builtin={draft.settings.builtinMusic} />
+        builtin={draft.settings.builtinMusic} browse={setBrowser} />
       <div className="settings-actions">
         <button type="submit" className="secondary" disabled={busy}>Сохранить настройки звука</button>
       </div>
     </form>
+    <ProviderControls />
     {(error || audioState?.error) && <p className="editor-error" role="alert">{error || audioState?.error}</p>}
     {status && <p className="art-status" role="status">{status}</p>}
+    {browser && <SoundtrackBrowser provider={browser} close={() => setBrowser(undefined)}
+      protectedFiles={draft.playlist.tracks.map(track => track.file)} add={add} />}
   </section>;
 }
 
-export function GameMusic({ id, value, update }: {
-  id: string; value?: Playlist | null; update: (value: GameAppearance) => void;
+export function GameMusic({ id, title, accent, value, update, assigned }: {
+  id: string; title: string; accent?: string; value?: Playlist | null; update: (value: GameAppearance) => void; assigned: AssignCallback;
 }) {
   const [draft, setDraft] = useState(value ?? emptyPlaylist);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [browser, setBrowser] = useState<Provider>();
 
   async function save() {
     setBusy(true);
@@ -169,15 +253,27 @@ export function GameMusic({ id, value, update }: {
     finally { setBusy(false); }
   }
 
+  async function add(destination: string | null, tracks: Placement[]) {
+    if (destination !== id) {
+      assigned(destination, await music.assign(destination, tracks));
+      return;
+    }
+    const next = appendTracks(draft, tracks);
+    update(await audio.saveGame(id, next));
+    setDraft(next);
+  }
+
   return <details className="game-appearance-settings">
     <summary><Music2 /> Музыка игры</summary>
     <form onSubmit={event => { event.preventDefault(); void save(); }}>
-      <PlaylistFields value={draft} change={setDraft} disabled={busy} game />
+      <PlaylistFields value={draft} change={setDraft} disabled={busy} game browse={setBrowser} />
       <div className="settings-actions">
         <button type="submit" className="secondary" disabled={busy}>Сохранить музыку игры</button>
       </div>
     </form>
     {error && <p className="editor-error" role="alert">{error}</p>}
     {status && <p className="art-status" role="status">{status}</p>}
+    {browser && <SoundtrackBrowser provider={browser} gameId={id} gameTitle={title} accent={accent} close={() => setBrowser(undefined)}
+      protectedFiles={draft.tracks.map(track => track.file)} add={add} />}
   </details>;
 }

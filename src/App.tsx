@@ -42,6 +42,7 @@ import { paletteKey, usePalette } from "./lib/appearance";
 import type { GameAppearance } from "./lib/appearance";
 import { audio } from "./lib/audio";
 import type { AudioConfig } from "./lib/audio";
+import type { AssignCallback } from "./lib/soundtrack";
 import { SettingsView } from "./components/SettingsView";
 import { Browse } from "./components/Browse";
 import { ArtworkStudio } from "./components/ArtworkStudio";
@@ -347,6 +348,10 @@ export function App() {
       appearance: { ...current.appearance, [id]: { ...(current.appearance[id] ?? { options: {} }), ...value } },
     }));
   };
+  const musicAssigned: AssignCallback = (id, result) => {
+    if (id && result.appearance) changeAppearance(id, { music: result.appearance.music });
+    if (result.config) setSound(result.config);
+  };
   const loadAchievements = useCallback(() => {
     void achievements.overview().then(setAchievementOverview).catch(() => {});
   }, []);
@@ -560,6 +565,7 @@ export function App() {
         return;
       }
       if (scene) return;
+      if (document.querySelector(".soundtrack-browser[open]")) return;
       if (editor || collectionEditor || confirm || artId || achievementId) return;
       if (boot) {
         if (ready && ["Escape", "Enter", " "].includes(e.key)) {
@@ -793,7 +799,7 @@ export function App() {
           {canManage && achievementOverview && (
             <AchievementSettings preferences={achievementOverview.preferences} />
           )}
-          {canManage && sound && <Suspense fallback={null}><MusicSettings value={sound} update={setSound} /></Suspense>}
+          {canManage && sound && <Suspense fallback={null}><MusicSettings value={sound} update={setSound} assigned={musicAssigned} /></Suspense>}
           {canManage && (
             <ArtworkSettings
               hasKey={hasArtKey}
@@ -1079,6 +1085,10 @@ export function App() {
             <Suspense fallback={null}>
               <GameMusic
                 id={artworkGame.id}
+                title={artworkGame.title}
+                accent={data.appearance?.[artworkGame.id]?.options.accent ?? (settings.adaptiveColors
+                  ? (artworkGame.id === game.id ? derivedAccent : null) ?? artworkGame.accent : undefined)}
+                assigned={musicAssigned}
                 value={data.appearance?.[artworkGame.id]?.music}
                 update={({ music }) => changeAppearance(artworkGame.id, { music })}
               />

@@ -17,6 +17,8 @@ mod library_commands;
 mod loudness;
 mod music_positions;
 mod process;
+mod soundtrack_catalog;
+mod soundtrack_library;
 mod steam_originals;
 mod steamgrid;
 mod windows_startup;
@@ -33,6 +35,7 @@ struct AppState {
     catalog: steamgrid::Catalog,
     achievements: achievement_commands::Runtime,
     audio: audio_engine::Runtime,
+    soundtracks: soundtrack_catalog::Catalog,
 }
 
 async fn with_database<T: Send + 'static>(
@@ -127,6 +130,7 @@ pub fn run() {
                 .map_err(std::io::Error::other)?,
                 directory,
                 catalog: steamgrid::Catalog::new().map_err(std::io::Error::other)?,
+                soundtracks: soundtrack_catalog::Catalog::new().map_err(std::io::Error::other)?,
                 achievements: achievement_commands::Runtime::new()
                     .map_err(std::io::Error::other)?,
                 monitor: Arc::new(Mutex::new(
@@ -196,6 +200,18 @@ pub fn run() {
             audio::audio_cue,
             windows_startup::windows_startup,
             audio::audio_status,
+            soundtrack_catalog::soundtrack_find,
+            soundtrack_catalog::soundtrack_album,
+            soundtrack_catalog::soundtrack_health,
+            soundtrack_catalog::soundtrack_cancel,
+            soundtrack_catalog::soundtrack_open,
+            soundtrack_library::soundtrack_import,
+            soundtrack_library::music_library,
+            soundtrack_library::music_provider_settings,
+            soundtrack_library::music_assign,
+            soundtrack_library::music_remove,
+            soundtrack_library::music_folder,
+            soundtrack_library::music_preview,
             library_commands::change_library,
             library_commands::launch_game,
             game_launch::begin_game_launch,

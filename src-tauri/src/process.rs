@@ -386,15 +386,42 @@ fn spawn_exe(input: &GameInput) -> Result<std::process::Child> {
 
 #[cfg(windows)]
 fn open_store(uri: &str) -> Result<()> {
+    if !approved_uri(uri) {
+        return Err("Ссылка запуска недопустима.".into());
+    }
+    let code = shell_open(uri)?;
+    if code <= 32 {
+        let hint = match code {
+            2 | 3 | 31 => "Проверьте, установлен ли клиент магазина и привязана ли к нему ссылка.",
+            5 => "Windows отказала в доступе.",
+            _ => "Проверьте установку и состояние клиента магазина.",
+        };
+        return Err(format!("Windows не открыла ссылку запуска (код {code}). {hint}"));
+    }
+    Ok(())
+}
+
+pub(crate) fn open_browser(target: &str) -> Result<()> {
+    #[cfg(windows)]
+    {
+        if shell_open(target)? > 32 { Ok(()) }
+        else { Err("Windows не удалось открыть эту страницу или папку.".into()) }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = target;
+        Err("Открытие поддерживается только в Windows.".into())
+    }
+}
+
+#[cfg(windows)]
+fn shell_open(target: &str) -> Result<isize> {
     use windows::{
         core::{w, PCWSTR},
         Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
     };
-    if !approved_uri(uri) {
-        return Err("Ссылка запуска недопустима.".into());
-    }
     with_com(|| {
-        let uri: Vec<u16> = uri.encode_utf16().chain(Some(0)).collect();
+        let uri: Vec<u16> = target.encode_utf16().chain(Some(0)).collect();
         // SAFETY: UTF-16 input is null-terminated and valid until the call returns.
         let result = unsafe {
             ShellExecuteW(
@@ -406,20 +433,7 @@ fn open_store(uri: &str) -> Result<()> {
                 SW_SHOWNORMAL,
             )
         };
-        let code = result.0 as isize;
-        if code <= 32 {
-            let hint = match code {
-                2 | 3 | 31 => {
-                    "Проверьте, установлен ли клиент магазина и привязана ли к нему ссылка."
-                }
-                5 => "Windows отказала в доступе.",
-                _ => "Проверьте установку и состояние клиента магазина.",
-            };
-            return Err(format!(
-                "Windows не открыла ссылку запуска (код {code}). {hint}"
-            ));
-        }
-        Ok(())
+        Ok(result.0 as isize)
     })
 }
 #[cfg(not(windows))]

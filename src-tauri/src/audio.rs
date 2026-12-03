@@ -1,21 +1,16 @@
 use crate::{
     audio_engine::Scene,
     db::{Database, Result},
-    library::text_error,
+    soundtrack_library::{self, Provider},
     with_database, AppState,
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    fs::{self, File},
-    io::Read,
-    path::Path,
-};
+use std::path::Path;
 use tauri::{AppHandle, State};
-use tauri_plugin_dialog::DialogExt;
 
-const CONFIG_KEY: &str = "soundscape";
-const TRACK_LIMIT: usize = 32;
-const FILE_LIMIT: u64 = 100 * 1024 * 1024;
+pub(crate) const CONFIG_KEY: &str = "soundscape";
+pub(crate) const TRACK_LIMIT: usize = 32;
+pub(crate) const FILE_LIMIT: u64 = 100 * 1024 * 1024;
 pub(crate) const BUILTIN_TRACK: &str = "lumora-ambient.wav";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +19,14 @@ pub struct Track {
     pub file: String,
     pub title: String,
     pub start: u32,
+    #[serde(default = "full_volume")]
+    pub volume: u8,
+    #[serde(default, skip_serializing_if = "Provider::is_local")]
+    pub provider: Provider,
+}
+
+fn full_volume() -> u8 {
+    100
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +65,7 @@ impl Playlist {
                     || track.title.trim().is_empty()
                     || track.title.chars().count() > 140
                     || track.start > 21600
+                    || track.volume > 100
                     || track.title.chars().any(char::is_control)
             })
         {
@@ -164,16 +168,17 @@ pub struct AudioStatus {
     pub music_gain: f32,
     pub startup_count: u64,
     pub error: Option<String>,
+    pub preview: Option<crate::audio_engine::PreviewStatus>,
 }
 
 #[derive(Serialize)]
 pub struct Picked {
-    tracks: Vec<Track>,
-    failures: Vec<String>,
+    pub(crate) tracks: Vec<Track>,
+    pub(crate) failures: Vec<String>,
 }
 
 impl Database {
-    fn audio_config(&self) -> Result<AudioConfig> {
+    pub(crate) fn audio_config(&self) -> Result<AudioConfig> {
         let value: AudioConfig = self.read_json(CONFIG_KEY)?.unwrap_or_default();
         value.settings.validate()?;
         value.playlist.validate()?;
@@ -186,65 +191,6 @@ pub(crate) fn owned_track(file: &str) -> bool {
         id.len() == 32
             && id.bytes().all(|b| b.is_ascii_hexdigit())
             && matches!(ext, "mp3" | "wav" | "ogg" | "flac")
-    })
-}
-
-fn import_track(path: &Path, root: &Path) -> Result<Track> {
-    let ext = path
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let title: String = path
-        .file_stem()
-        .and_then(|value| value.to_str())
-        .unwrap_or("Композиция")
-        .chars()
-        .filter(|char| !char.is_control())
-        .take(140)
-        .collect();
-    let title = if title.trim().is_empty() {
-        "Композиция".into()
-    } else {
-        title
-    };
-    let token = uuid::Uuid::new_v4().simple().to_string();
-    let file = format!("{token}.{ext}");
-    if !owned_track(&file) {
-        return Err("Поддерживаются MP3, WAV, OGG и FLAC.".into());
-    }
-    let source = File::open(path).map_err(text_error)?;
-    if source.metadata().map_err(text_error)?.len() > FILE_LIMIT {
-        return Err(format!("Файл «{title}» превышает 100 МБ."));
-    }
-    fs::create_dir_all(root).map_err(text_error)?;
-    let staging = root.join(format!(".{token}.tmp"));
-    let result = (|| {
-        let mut out = File::create_new(&staging).map_err(text_error)?;
-        if std::io::copy(&mut source.take(FILE_LIMIT + 1), &mut out).map_err(text_error)?
-            > FILE_LIMIT
-        {
-            return Err(format!("Файл «{title}» превышает 100 МБ."));
-        }
-        out.sync_data().map_err(text_error)?;
-        drop(out);
-        let file_handle = File::open(&staging).map_err(text_error)?;
-        let mut decoder = rodio::Decoder::try_from(file_handle)
-            .map_err(|_| format!("Не удалось прочитать «{title}»."))?;
-        if decoder.next().is_none() {
-            return Err(format!("В файле «{title}» нет аудио."));
-        }
-        drop(decoder);
-        fs::rename(&staging, root.join(&file)).map_err(text_error)
-    })();
-    if let Err(error) = result {
-        let _ = fs::remove_file(staging);
-        return Err(error);
-    }
-    Ok(Track {
-        file,
-        title,
-        start: 0,
     })
 }
 
@@ -296,40 +242,7 @@ pub async fn audio_pick(
     app: AppHandle,
     remaining: usize,
 ) -> Result<Picked> {
-    let remaining = remaining.min(TRACK_LIMIT);
-    let root = state.directory.join("music");
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut output = Picked {
-            tracks: vec![],
-            failures: vec![],
-        };
-        let Some(files) = app
-            .dialog()
-            .file()
-            .add_filter("Музыка", &["mp3", "wav", "ogg", "flac"])
-            .blocking_pick_files()
-        else {
-            return output;
-        };
-        if files.len() > remaining {
-            output
-                .failures
-                .push("Достигнут предел в 32 композиции на плейлист.".into());
-        }
-        for file in files.into_iter().take(remaining) {
-            match file
-                .into_path()
-                .map_err(text_error)
-                .and_then(|path| import_track(&path, &root))
-            {
-                Ok(track) => output.tracks.push(track),
-                Err(error) => output.failures.push(error),
-            }
-        }
-        output
-    })
-    .await
-    .map_err(text_error)
+    soundtrack_library::pick_files(state.inner().clone(), app, remaining, None).await
 }
 
 #[tauri::command]
@@ -361,6 +274,7 @@ pub async fn audio_scene(
             playlist,
             settings: config.settings,
             paused,
+            suspend_preview: boot || running || minimized,
         })
     })
     .await?;
@@ -382,6 +296,8 @@ fn choose_playlist(
                     file: BUILTIN_TRACK.into(),
                     title: "Ночное свечение".into(),
                     start: 0,
+                    volume: 100,
+                    provider: Provider::Local,
                 }],
                 order: Order::RepeatTrack,
                 volume: 55,
@@ -435,6 +351,7 @@ pub fn audio_status(state: State<'_, AppState>) -> AudioStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn audio_builtin_theme_fills_an_empty_playlist_and_is_optional() {
@@ -457,6 +374,8 @@ mod tests {
                 file: format!("{}.wav", "a".repeat(32)),
                 title: "Custom".into(),
                 start: 0,
+                volume: 100,
+                provider: Provider::Local,
             }],
             ..Playlist::default()
         };
@@ -473,21 +392,31 @@ mod tests {
     }
 
     #[test]
-    fn audio_import_uses_real_decoder_and_rejects_invalid_files() {
+    fn soundtrack_import_reuses_valid_files_and_rejects_invalid_audio() {
         let root = std::env::temp_dir().join(format!("lumora-audio-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         let source = root.join("Chime.wav");
         fs::write(&source, include_bytes!("../../public/sound/startup.wav")).unwrap();
         let music = root.join("music");
-        let track = import_track(&source, &music).unwrap();
+        let db = Database::initialize(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
+        let add = || {
+            soundtrack_library::register(
+                &db,
+                &music,
+                soundtrack_library::prepare(&source, &music)?,
+                None,
+            )
+        };
+        let track = add().unwrap();
         assert!(owned_track(&track.file));
         assert_eq!(track.title, "Chime");
         assert!(crate::audio_engine::decode(&music, &track)
             .unwrap()
             .next()
             .is_some());
+        assert_eq!(add().unwrap().file, track.file);
         fs::write(&source, b"invalid").unwrap();
-        assert!(import_track(&source, &music).is_err());
+        assert!(add().is_err());
         assert!(!owned_track("../startup.wav"));
         assert_eq!(fs::read_dir(&music).unwrap().count(), 1);
         fs::remove_dir_all(root).unwrap();

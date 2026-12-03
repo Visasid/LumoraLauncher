@@ -86,7 +86,7 @@ test("music settings save a local playlist and separate sound levels", async ({ 
   const panel = page.getByRole("region", { name: "Музыка и звуки" });
   await expect(panel.getByText("При пустом плейлисте играет «Ночное свечение».")).toBeVisible();
   await panel.getByRole("checkbox", { name: "Встроенная тема при пустом плейлисте" }).uncheck();
-  await panel.getByRole("button", { name: "Добавить MP3, WAV, OGG или FLAC" }).click();
+  await panel.getByRole("button", { name: "Добавить из файла" }).click();
   await panel.getByRole("spinbutton", { name: "Начало, с — Тестовая композиция" }).fill("12");
   await panel.getByRole("combobox", { name: "Порядок воспроизведения" }).selectOption("shuffle");
   await panel.getByRole("checkbox", { name: "Выравнивать громкость треков" }).uncheck();

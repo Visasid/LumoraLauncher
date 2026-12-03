@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { GameAppearance } from "./appearance";
 
-export interface Track { file: string; title: string; start: number; }
+export interface Track { file: string; title: string; start: number; volume?: number; provider?: "local" | "khinsider"; }
 export interface Playlist {
   tracks: Track[];
   order: "sequence" | "shuffle" | "repeatTrack";
@@ -23,7 +23,14 @@ export interface AudioSettings {
 }
 
 export interface AudioConfig { settings: AudioSettings; playlist: Playlist; }
-export interface AudioStatus { track: string | null; playing: boolean; positionMs: number; error: string | null; }
+export interface AudioStatus {
+  track: string | null; playing: boolean; positionMs: number; error: string | null;
+  preview?: PreviewStatus | null;
+}
+export interface PreviewStatus {
+  owner: string; file: string; phase: "starting" | "playing" | "paused" | "finished" | "error";
+  positionMs: number; durationMs: number | null; seekable: boolean; error: string | null;
+}
 export type Cue = "startup" | "select" | "page" | "menu" | "confirm" | "back" | "navigation" | "toggleOn" | "toggleOff"
   | "gameLaunch" | "gameReturn" | "error" | "achievement" | "rareAchievement"
   | "epicAchievement" | "legendaryAchievement" | "gameCompletion";

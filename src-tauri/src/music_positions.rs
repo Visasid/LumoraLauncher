@@ -166,6 +166,8 @@ mod tests {
             file: format!("{}.wav", "a".repeat(32)),
             title: "Theme".into(),
             start: 3,
+            volume: 100,
+            provider: Default::default(),
         };
         positions.insert("global", &track, Duration::from_secs(10));
         positions.save().unwrap();

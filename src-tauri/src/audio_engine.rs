@@ -1,5 +1,5 @@
 use crate::{
-    audio::{AudioStatus, Cue, Order, Playlist, Settings, Track, BUILTIN_TRACK},
+    audio::{owned_track, AudioStatus, Cue, Order, Playlist, Settings, Track, BUILTIN_TRACK},
     db::Result,
     loudness::Loudness,
     music_positions::Positions,
@@ -8,7 +8,8 @@ use rodio::cpal::{
     self,
     traits::{DeviceTrait, HostTrait},
 };
-use rodio::{buffer::SamplesBuffer, Decoder, OutputStream, OutputStreamBuilder, Sink};
+use rodio::{buffer::SamplesBuffer, Decoder, OutputStream, OutputStreamBuilder, Sink, Source};
+use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
     io::Cursor,
@@ -34,12 +35,72 @@ pub struct Scene {
     pub playlist: Playlist,
     pub settings: Settings,
     pub paused: bool,
+    pub suspend_preview: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum PreviewAction {
+    Play {
+        file: String,
+        start_ms: u64,
+        volume: u8,
+        repeat: bool,
+    },
+    Pause,
+    Resume,
+    Seek {
+        position_ms: u64,
+    },
+    Volume {
+        level: u8,
+    },
+    Repeat {
+        enabled: bool,
+    },
+    Stop,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum PreviewPhase {
+    Starting,
+    Playing,
+    Paused,
+    Finished,
+    Error,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewStatus {
+    owner: String,
+    file: String,
+    phase: PreviewPhase,
+    position_ms: u64,
+    duration_ms: Option<u64>,
+    seekable: bool,
+    error: Option<String>,
+}
+
+struct Preview {
+    status: PreviewStatus,
+    sink: Option<Sink>,
+    gain: f32,
+    volume: u8,
+    repeat: bool,
+    stopping: bool,
 }
 
 enum Message {
     Scene(Scene),
     Cue(Cue, u8, f32),
     Handoff,
+    Preview(String, PreviewAction),
     Save(Sender<()>),
 }
 
@@ -70,6 +131,7 @@ struct Engine {
     scene: Option<Scene>,
     current: Option<Deck>,
     outgoing: Option<Deck>,
+    preview: Option<Preview>,
     fade: Duration,
     effects: Vec<Effect>,
     duck_gain: f32,
@@ -124,6 +186,12 @@ impl Runtime {
         let _ = self.send.send(Message::Handoff);
     }
 
+    pub fn preview(&self, owner: String, action: PreviewAction) -> Result<()> {
+        self.send
+            .send(Message::Preview(owner, action))
+            .map_err(|_| "Плеер временно недоступен.".into())
+    }
+
     pub fn status(&self) -> AudioStatus {
         self.status
             .lock()
@@ -153,6 +221,7 @@ impl Engine {
             scene: None,
             current: None,
             outgoing: None,
+            preview: None,
             fade: Duration::ZERO,
             effects: vec![],
             duck_gain: 1.0,
@@ -170,12 +239,17 @@ impl Engine {
         let mut last = Instant::now();
         let mut next_checkpoint = last + Duration::from_secs(8);
         loop {
+            let auditioning = self
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.sink.is_some());
             let fade_active = self.outgoing.is_some()
                 || self.current.as_ref().is_some_and(|deck| {
-                    let goal = if self
-                        .scene
-                        .as_ref()
-                        .is_some_and(|scene| target_volume(scene) > 0.0)
+                    let goal = if !auditioning
+                        && self
+                            .scene
+                            .as_ref()
+                            .is_some_and(|scene| target_volume(scene) > 0.0)
                     {
                         1.0
                     } else {
@@ -184,6 +258,7 @@ impl Engine {
                     (deck.gain - goal).abs() > 0.0001
                 });
             let timeout = if fade_active
+                || auditioning
                 || self.duck_gain < 0.999
                 || self.effects.iter().any(|effect| effect.cue.priority() >= 3)
             {
@@ -201,12 +276,16 @@ impl Engine {
                     Err(error) => self.error = Some(error),
                 },
                 Ok(Message::Handoff) => {
+                    if let Some(preview) = &mut self.preview {
+                        preview.stopping = true;
+                    }
                     for effect in &mut self.effects {
                         if matches!(effect.cue, Cue::GameLaunch) {
                             effect.fading = true;
                         }
                     }
                 }
+                Ok(Message::Preview(owner, action)) => self.preview_action(owner, action),
                 Ok(Message::Save(done)) => {
                     self.checkpoint();
                     let _ = done.send(());
@@ -245,6 +324,7 @@ impl Engine {
                     music_gain: self.current.as_ref().map_or(1.0, |deck| deck.adjustment),
                     startup_count: self.startup_count,
                     error: self.error.clone(),
+                    preview: self.preview.as_ref().map(|preview| preview.status.clone()),
                 };
             }
         }
@@ -298,6 +378,11 @@ impl Engine {
     }
 
     fn change_scene(&mut self, next: Scene) {
+        if next.suspend_preview {
+            if let Some(preview) = &mut self.preview {
+                preview.stopping = true;
+            }
+        }
         let retain = self.scene.as_ref().is_some_and(|scene| {
             scene.key == next.key
                 && scene.playlist.tracks == next.playlist.tracks
@@ -355,6 +440,7 @@ impl Engine {
                     self.resume_track = Some(deck.sink.get_pos().max(deck.start));
                 }
                 self.outgoing = None;
+                self.preview = None;
                 self.effects.clear();
                 self.stream = None;
                 self.stopped = false;
@@ -379,7 +465,15 @@ impl Engine {
             delta.as_secs_f32() / self.fade.as_secs_f32()
         };
         let scene = self.scene.as_ref();
-        let volume = scene.map_or(0.0, target_volume);
+        let auditioning = self
+            .preview
+            .as_ref()
+            .is_some_and(|preview| preview.sink.is_some());
+        let volume = if auditioning {
+            0.0
+        } else {
+            scene.map_or(0.0, target_volume)
+        };
         let fade_gain = |gain: f32, target: f32| {
             if gain < target {
                 (gain + step).min(target)
@@ -405,7 +499,10 @@ impl Engine {
                 let adjustment_step = delta.as_secs_f32() * 4.0;
                 deck.adjustment +=
                     (correction - deck.adjustment).clamp(-adjustment_step, adjustment_step);
-                deck.volume = (volume * deck.adjustment).min(1.0);
+                let track_volume = scene
+                    .and_then(|scene| scene.playlist.tracks.get(deck.index))
+                    .map_or(1.0, |track| f32::from(track.volume) / 100.0);
+                deck.volume = (volume * deck.adjustment).min(1.0) * track_volume;
                 deck.gain = fade_gain(deck.gain, 1.0);
                 deck.sink.play();
             } else {
@@ -435,9 +532,169 @@ impl Engine {
                 }
             }
         }
-        if self.current.is_none() && self.outgoing.is_none() && self.effects.is_empty() {
+        self.tick_preview(delta);
+        if self.current.is_none()
+            && self.outgoing.is_none()
+            && self.effects.is_empty()
+            && !self
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.sink.is_some())
+        {
             self.stream = None;
         }
+    }
+
+    fn start_preview(
+        &mut self,
+        owner: String,
+        file: String,
+        start_ms: u64,
+        volume: u8,
+        repeat: bool,
+    ) {
+        let mut preview = Preview {
+            status: PreviewStatus {
+                owner,
+                file: file.clone(),
+                phase: PreviewPhase::Starting,
+                position_ms: 0,
+                duration_ms: None,
+                seekable: false,
+                error: None,
+            },
+            sink: None,
+            gain: 0.0,
+            volume: volume.min(100),
+            repeat,
+            stopping: false,
+        };
+        let opened = (|| {
+            if self
+                .scene
+                .as_ref()
+                .is_some_and(|scene| scene.suspend_preview)
+            {
+                return Err("Предпрослушивание приостановлено до возвращения в Lumora.".into());
+            }
+            let track = Track {
+                file,
+                title: String::new(),
+                start: 0,
+                volume: 100,
+                provider: Default::default(),
+            };
+            let mut decoder = decode(&self.root, &track)?;
+            preview.status.duration_ms = decoder
+                .total_duration()
+                .map(|duration| duration.as_millis() as u64);
+            preview.status.seekable =
+                preview.status.duration_ms.is_some() && decoder.try_seek(Duration::ZERO).is_ok();
+            let sink = Sink::connect_new(self.ensure_stream()?.mixer());
+            sink.set_volume(0.0);
+            sink.pause();
+            sink.append(decoder);
+            if start_ms > 0 && preview.status.seekable {
+                let start = start_ms.min(preview.status.duration_ms.unwrap_or(1).saturating_sub(1));
+                if sink.try_seek(Duration::from_millis(start)).is_ok() {
+                    preview.status.position_ms = start;
+                } else {
+                    preview.status.seekable = false;
+                }
+            }
+            Ok(sink)
+        })();
+        match opened {
+            Ok(sink) => preview.sink = Some(sink),
+            Err(error) => {
+                preview.status.phase = PreviewPhase::Error;
+                preview.status.error = Some(error);
+            }
+        }
+        self.preview = Some(preview);
+    }
+
+    fn preview_action(&mut self, owner: String, action: PreviewAction) {
+        if let PreviewAction::Play {
+            file,
+            start_ms,
+            volume,
+            repeat,
+        } = action
+        {
+            self.start_preview(owner, file, start_ms, volume, repeat);
+            return;
+        }
+        let Some(preview) = &mut self.preview else {
+            return;
+        };
+        if preview.status.owner != owner {
+            return;
+        }
+        match action {
+            PreviewAction::Pause if preview.sink.is_some() => {
+                preview.status.phase = PreviewPhase::Paused
+            }
+            PreviewAction::Resume if preview.sink.is_some() => {
+                preview.status.phase = PreviewPhase::Starting
+            }
+            PreviewAction::Seek { position_ms } if preview.status.seekable => {
+                if let Some(sink) = &preview.sink {
+                    let position =
+                        position_ms.min(preview.status.duration_ms.unwrap_or(1).saturating_sub(1));
+                    if sink.try_seek(Duration::from_millis(position)).is_err() {
+                        preview.status.seekable = false;
+                    }
+                }
+            }
+            PreviewAction::Repeat { enabled } => preview.repeat = enabled,
+            PreviewAction::Volume { level } => preview.volume = level.min(100),
+            PreviewAction::Stop => preview.stopping = true,
+            _ => {}
+        }
+    }
+
+    fn tick_preview(&mut self, delta: Duration) {
+        let Some(preview) = &mut self.preview else {
+            return;
+        };
+        if preview.stopping && preview.gain == 0.0 {
+            self.preview = None;
+            return;
+        }
+        let Some(sink) = &preview.sink else {
+            return;
+        };
+        if sink.empty() {
+            if preview.repeat && !preview.stopping {
+                let (owner, file, volume) = (
+                    preview.status.owner.clone(),
+                    preview.status.file.clone(),
+                    preview.volume,
+                );
+                self.start_preview(owner, file, 0, volume, true);
+            } else {
+                preview.status.phase = PreviewPhase::Finished;
+                preview.sink = None;
+                preview.gain = 0.0;
+            }
+            return;
+        }
+        let quiet =
+            self.current.as_ref().is_none_or(|deck| deck.gain == 0.0) && self.outgoing.is_none();
+        let playing =
+            !preview.stopping && quiet && !matches!(preview.status.phase, PreviewPhase::Paused);
+        let goal: f32 = if playing { 1.0 } else { 0.0 };
+        let step = delta.as_secs_f32() * 8.0;
+        preview.gain += (goal - preview.gain).clamp(-step, step);
+        if playing {
+            sink.play();
+            preview.status.phase = PreviewPhase::Playing;
+        } else if preview.gain == 0.0 {
+            sink.pause();
+        }
+        sink.set_volume(preview.gain * f32::from(preview.volume) / 100.0 * 0.72);
+        preview.status.position_ms = sink.get_pos().as_millis() as u64;
     }
 
     fn open_track(&mut self) -> Result<()> {
@@ -523,6 +780,9 @@ fn target_volume(scene: &Scene) -> f32 {
 }
 
 pub fn decode(root: &Path, track: &Track) -> Result<Decoder<std::io::BufReader<File>>> {
+    if !owned_track(&track.file) {
+        return Err("Выберите композицию из музыкальной библиотеки Lumora.".into());
+    }
     let file = File::open(root.join(&track.file))
         .map_err(|_| format!("Файл «{}» не найден.", track.title))?;
     Decoder::try_from(file).map_err(|_| format!("Не удалось декодировать «{}».", track.title))
@@ -654,5 +914,98 @@ mod tests {
         playlist.order = Order::RepeatTrack;
         assert_eq!(following(1, 2, &playlist), Some(1));
         assert!(lumora_tone(Cue::Confirm, 1.0).any(|sample| sample != 0.0));
+    }
+
+    #[test]
+    #[ignore = "requires a working audio output device"]
+    fn soundtrack_preview_plays_seeks_and_restores_background() {
+        let root = std::env::temp_dir().join(format!("lumora-preview-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let file = format!("{}.wav", uuid::Uuid::new_v4().simple());
+        std::fs::write(
+            root.join(&file),
+            include_bytes!("../assets/lumora-ambient.wav"),
+        )
+        .unwrap();
+        let runtime = Runtime::new(root.clone(), root.join("positions.json")).unwrap();
+        let scene = Scene {
+            key: "background".into(),
+            playlist: Playlist {
+                tracks: vec![Track {
+                    file: BUILTIN_TRACK.into(),
+                    title: "Background".into(),
+                    start: 0,
+                    volume: 100,
+                    provider: Default::default(),
+                }],
+                ..Playlist::default()
+            },
+            settings: Settings {
+                music_volume: 2,
+                fade_ms: 240,
+                ..Settings::default()
+            },
+            paused: false,
+            suspend_preview: false,
+        };
+        let until = |condition: &dyn Fn(&AudioStatus) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let status = runtime.status();
+                if condition(&status) {
+                    return status;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "audio state did not change: {:?} {:?}",
+                    status.error,
+                    status.preview.and_then(|preview| preview.error)
+                );
+                std::thread::sleep(Duration::from_millis(35));
+            }
+        };
+        let send = |action| runtime.preview("fixture".to_owned(), action).unwrap();
+        runtime.scene(runtime.request(), scene.clone()).unwrap();
+        let prior = until(&|status| status.playing && status.position_ms > 300).position_ms;
+        send(PreviewAction::Play {
+            file: file.clone(),
+            start_ms: 2000,
+            volume: 2,
+            repeat: false,
+        });
+        until(&|status| {
+            !status.playing
+                && status.preview.as_ref().is_some_and(|preview| {
+                    matches!(preview.phase, PreviewPhase::Playing)
+                        && preview.seekable
+                        && preview.position_ms > 2100
+                })
+        });
+        send(PreviewAction::Pause);
+        until(&|status| {
+            status
+                .preview
+                .as_ref()
+                .is_some_and(|preview| matches!(preview.phase, PreviewPhase::Paused))
+        });
+        send(PreviewAction::Seek { position_ms: 12000 });
+        until(&|status| {
+            status
+                .preview
+                .as_ref()
+                .is_some_and(|preview| (12000..12500).contains(&preview.position_ms))
+        });
+        send(PreviewAction::Resume);
+        until(&|status| {
+            status.preview.as_ref().is_some_and(|preview| {
+                matches!(preview.phase, PreviewPhase::Playing) && preview.position_ms > 12100
+            })
+        });
+        send(PreviewAction::Stop);
+        until(&|status| status.preview.is_none() && status.playing && status.position_ms > prior);
+        drop(runtime);
+        std::fs::remove_file(root.join(file)).unwrap();
+        let _ = std::fs::remove_file(root.join("positions.json"));
+        let _ = std::fs::remove_dir(root);
     }
 }

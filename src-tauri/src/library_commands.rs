@@ -197,6 +197,7 @@ fn restore_copy(db: &Database, path: &std::path::Path) -> Result<Bootstrap> {
             crate::db::MIGRATION_3,
             crate::db::MIGRATION_4,
             crate::db::MIGRATION_5,
+            crate::db::MIGRATION_6,
         ];
         for migration in &migrations[..version as usize] {
             expected.execute_batch(migration).map_err(text_error)?;
