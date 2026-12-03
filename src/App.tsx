@@ -1035,7 +1035,7 @@ export function App() {
       {achievementGame && shownAchievements && <AchievementPanel key={achievementGame.id}
         game={achievementGame} prefs={shownAchievements.preferences} revision={achievementRevision} close={() => setAchievementId(null)} />}
       {awards[0] && shownAchievements?.preferences.notifications && <AchievementToast
-        awards={awards[0]} preferences={shownAchievements.preferences} dismiss={dismissAward} />}
+        awards={awards[0]} preferences={shownAchievements.preferences} glass={settings.glass} dismiss={dismissAward} />}
       {collectionEditor && (
         <CollectionEditor
           collection={collectionEditor.collection}

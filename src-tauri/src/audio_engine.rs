@@ -1,5 +1,5 @@
 use crate::{
-    audio::{AudioStatus, Cue, Order, Playlist, Settings, Track},
+    audio::{AudioStatus, Cue, Order, Playlist, Settings, Track, BUILTIN_TRACK},
     db::Result,
     loudness::Loudness,
     music_positions::Positions,
@@ -311,6 +311,7 @@ impl Engine {
                 let correction = scene
                     .filter(|scene| scene.settings.normalize_volume)
                     .and_then(|scene| scene.playlist.tracks.get(deck.index))
+                    .filter(|track| track.file != BUILTIN_TRACK)
                     .map_or(1.0, |track| self.loudness.gain(&track.file));
                 let adjustment_step = delta.as_secs_f32() * 4.0;
                 deck.adjustment +=
@@ -352,17 +353,20 @@ impl Engine {
     fn open_track(&mut self) -> Result<()> {
         let scene = self.scene.as_ref().expect("active playlist");
         let index = self.order[self.cursor];
-        let track = &scene.playlist.tracks[index];
+        let track = scene.playlist.tracks[index].clone();
         let start = if scene.settings.remember_position {
-            self.positions.get(&scene.key, track)
+            self.positions.get(&scene.key, &track)
         } else {
             None
         }
         .unwrap_or_else(|| Duration::from_secs(u64::from(track.start)));
-        let source = decode(&self.root, track)?;
         let sink = Sink::connect_new(self.ensure_stream()?.mixer());
         sink.set_volume(0.0);
-        sink.append(source);
+        if track.file == BUILTIN_TRACK {
+            sink.append(builtin_theme()?);
+        } else {
+            sink.append(decode(&self.root, &track)?);
+        }
         let start = if !start.is_zero() && sink.try_seek(start).is_ok() {
             start
         } else {
@@ -411,6 +415,13 @@ pub fn decode(root: &Path, track: &Track) -> Result<Decoder<std::io::BufReader<F
     let file = File::open(root.join(&track.file))
         .map_err(|_| format!("Файл «{}» не найден.", track.title))?;
     Decoder::try_from(file).map_err(|_| format!("Не удалось декодировать «{}».", track.title))
+}
+
+fn builtin_theme() -> Result<Decoder<Cursor<&'static [u8]>>> {
+    Decoder::try_from(Cursor::new(
+        include_bytes!("../assets/lumora-ambient.wav").as_slice(),
+    ))
+    .map_err(|_| "Встроенная тема Lumora недоступна.".into())
 }
 
 fn following(cursor: usize, count: usize, playlist: &Playlist) -> Option<usize> {
@@ -474,6 +485,20 @@ fn tone(cue: Cue) -> SamplesBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rodio::Source;
+
+    #[test]
+    fn audio_builtin_theme_decodes_to_stereo_music() {
+        let mut source = builtin_theme().unwrap();
+        assert_eq!(source.channels(), 2);
+        assert!(source
+            .total_duration()
+            .is_some_and(|duration| duration.as_secs() >= 40));
+        assert!(source
+            .by_ref()
+            .take(48_000)
+            .any(|sample| sample.abs() > 0.02));
+    }
 
     #[test]
     fn audio_playlist_order_and_repeat() {

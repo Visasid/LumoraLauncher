@@ -4,8 +4,8 @@ import { audio, emptyPlaylist } from "../lib/audio";
 import type { AudioConfig, AudioStatus, Playlist } from "../lib/audio";
 import type { GameAppearance } from "../lib/appearance";
 
-function PlaylistFields({ value, change, disabled, game = false }: {
-  value: Playlist; change: (value: Playlist) => void; disabled: boolean; game?: boolean;
+function PlaylistFields({ value, change, disabled, game = false, builtin = false }: {
+  value: Playlist; change: (value: Playlist) => void; disabled: boolean; game?: boolean; builtin?: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -60,7 +60,8 @@ function PlaylistFields({ value, change, disabled, game = false }: {
             onClick={() => change({ ...value, tracks: value.tracks.filter((_, i) => i !== index) })}><Trash2 /></button>
         </div>
       </li>)}
-    </ol> : <p className="settings-hint">{game ? "Используется общая музыка Lumora." : "Плейлист пуст."}</p>}
+    </ol> : <p className="settings-hint">{game ? "Используется общая музыка Lumora." :
+      builtin ? "При пустом плейлисте играет «Ночное свечение»." : "Плейлист пуст."}</p>}
     <button type="button" className="secondary" disabled={value.tracks.length >= 32} onClick={() => void pick()}>
       <Plus /> Добавить MP3, WAV, OGG или FLAC
     </button>
@@ -80,6 +81,7 @@ function Volume({ label, value, change }: { label: string; value: number; change
 
 const switches = [
   ["musicEnabled", "Фоновая музыка"],
+  ["builtinMusic", "Встроенная тема при пустом плейлисте"],
   ["normalizeVolume", "Выравнивать громкость треков"],
   ["uiEnabled", "Звуки интерфейса"],
   ["pauseMinimized", "Пауза музыки при сворачивании"],
@@ -137,7 +139,8 @@ export function MusicSettings({ value, update }: { value: AudioConfig; update: (
         </span>
       </label>
       <h3>Общий плейлист</h3>
-      <PlaylistFields value={draft.playlist} change={playlist => setDraft({ ...draft, playlist })} disabled={busy} />
+      <PlaylistFields value={draft.playlist} change={playlist => setDraft({ ...draft, playlist })} disabled={busy}
+        builtin={draft.settings.builtinMusic} />
       <div className="settings-actions">
         <button type="submit" className="secondary" disabled={busy}>Сохранить настройки звука</button>
       </div>

@@ -44,7 +44,7 @@ export function AchievementWidget({ summary, gameId, revision, showRarity, open 
       <span className="ach-widget-footer">
         <span>{completed ? "Полностью завершена" : total ? "Получено" : "Импортировать или создать"}</span>
         {total > 0 && <strong>{percent(summary)}%</strong>}
-        <progress aria-label="Прогресс достижений" max={total || 1} value={earned} />
+        <progress className="achievement-progress" aria-label="Прогресс достижений" max={total || 1} value={earned} />
       </span>
     </button>
   );
@@ -115,8 +115,8 @@ function chime(rank: number, volume: number) {
   window.dispatchEvent(new CustomEvent("lumora:achievement-sound", { detail: { rank, volume } }));
   if (!document.hidden) void audio.cue(rank >= 2 ? "rareAchievement" : "achievement", volume).catch(() => {});
 }
-export function AchievementToast({ awards, preferences, dismiss }: {
-  awards: Award[]; preferences: Preferences; dismiss: () => void;
+export function AchievementToast({ awards, preferences, glass, dismiss }: {
+  awards: Award[]; preferences: Preferences; glass: boolean; dismiss: () => void;
 }) {
   const rank = Math.max(...awards.map(award => rarityRank(award.rarity)));
   useEffect(() => {
@@ -126,7 +126,7 @@ export function AchievementToast({ awards, preferences, dismiss }: {
   }, [awards, dismiss, preferences.sound, preferences.toastSeconds, preferences.volume, rank]);
   const award = awards.find(value => value.completed) ?? awards[0];
   const target = document.querySelector("dialog[open]:modal") ?? document.body;
-  return createPortal(<div role="status" className="ach-toast" data-position={preferences.toastPosition}
+  return createPortal(<div role="status" className="ach-toast" data-position={preferences.toastPosition} data-glass={glass}
     data-rarity={preferences.rarity ? rank : -1} data-effects={preferences.rareEffects} data-completed={award.completed}>
     <AchievementIcon id={award.id} />
     <div><small>{award.completed ? "Игра завершена на 100%" : "Новое достижение"}{awards.length > 1 && " · ещё " + (awards.length - 1)}</small>

@@ -16,6 +16,7 @@ use tauri_plugin_dialog::DialogExt;
 const CONFIG_KEY: &str = "soundscape";
 const TRACK_LIMIT: usize = 32;
 const FILE_LIMIT: u64 = 100 * 1024 * 1024;
+pub(crate) const BUILTIN_TRACK: &str = "lumora-ambient.wav";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -74,6 +75,7 @@ impl Playlist {
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct Settings {
     pub music_enabled: bool,
+    pub builtin_music: bool,
     pub music_volume: u8,
     pub normalize_volume: bool,
     pub ui_enabled: bool,
@@ -87,6 +89,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             music_enabled: true,
+            builtin_music: true,
             music_volume: 30,
             normalize_volume: true,
             ui_enabled: true,
@@ -325,10 +328,12 @@ pub async fn audio_scene(
         } else {
             None
         };
-        let (key, playlist) = match (id, game_playlist) {
-            (Some(id), Some(playlist)) if !playlist.tracks.is_empty() => (id, playlist),
-            _ => ("global".into(), config.playlist),
-        };
+        let (key, playlist) = choose_playlist(
+            id,
+            game_playlist,
+            config.playlist,
+            config.settings.builtin_music,
+        );
         let paused = boot || running || (minimized && config.settings.pause_minimized);
         Ok(Scene {
             key,
@@ -339,6 +344,31 @@ pub async fn audio_scene(
     })
     .await?;
     state.audio.scene(request, scene)
+}
+
+fn choose_playlist(
+    id: Option<String>,
+    game: Option<Playlist>,
+    global: Playlist,
+    use_builtin: bool,
+) -> (String, Playlist) {
+    match (id, game) {
+        (Some(id), Some(playlist)) if !playlist.tracks.is_empty() => (id, playlist),
+        _ if global.tracks.is_empty() && use_builtin => (
+            "lumora-theme".into(),
+            Playlist {
+                tracks: vec![Track {
+                    file: BUILTIN_TRACK.into(),
+                    title: "Ночное свечение".into(),
+                    start: 0,
+                }],
+                order: Order::RepeatTrack,
+                volume: 55,
+                ..Playlist::default()
+            },
+        ),
+        _ => ("global".into(), global),
+    }
 }
 
 #[tauri::command]
@@ -369,6 +399,42 @@ pub fn audio_status(state: State<'_, AppState>) -> AudioStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_builtin_theme_fills_an_empty_playlist_and_is_optional() {
+        let (key, fallback) = choose_playlist(
+            None,
+            None,
+            Playlist::default(),
+            Settings::default().builtin_music,
+        );
+        assert_eq!(key, "lumora-theme");
+        assert_eq!(fallback.tracks[0].file, BUILTIN_TRACK);
+        assert_eq!(fallback.order, Order::RepeatTrack);
+        assert!(!owned_track(BUILTIN_TRACK));
+        assert!(choose_playlist(None, None, Playlist::default(), false)
+            .1
+            .tracks
+            .is_empty());
+        let custom = Playlist {
+            tracks: vec![Track {
+                file: format!("{}.wav", "a".repeat(32)),
+                title: "Custom".into(),
+                start: 0,
+            }],
+            ..Playlist::default()
+        };
+        assert_eq!(choose_playlist(None, None, custom.clone(), true).1, custom);
+        assert_eq!(
+            choose_playlist(
+                Some("game".into()),
+                Some(custom.clone()),
+                Playlist::default(),
+                true
+            ),
+            ("game".into(), custom)
+        );
+    }
 
     #[test]
     fn audio_import_uses_real_decoder_and_rejects_invalid_files() {

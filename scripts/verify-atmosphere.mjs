@@ -184,11 +184,20 @@ try {
   const initial = await invoke("bootstrap");
   initialId = initial.selectedId;
   initialSettings = initial.settings;
-  await invoke("save_settings", { settings: { ...initialSettings, adaptiveColors: true, reducedMotion: false, liveBackgrounds: true } });
+  await invoke("save_settings", { settings: { ...initialSettings, adaptiveColors: true, glass: true, reducedMotion: false, liveBackgrounds: true } });
   await page.emulateMedia({ reducedMotion: "no-preference" });
 
   db = new DatabaseSync(join(dataRoot, "lumora.sqlite3"), { timeout: 5000 });
   configRow = db.prepare("SELECT value FROM settings WHERE key = 'soundscape'").get();
+  db.prepare("DELETE FROM settings WHERE key = 'soundscape'").run();
+  changedConfig = true;
+  await page.reload();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await expect(page.locator(".top")).toHaveCSS("backdrop-filter", "blur(12px) saturate(1.2)");
+  const builtinTheme = () => invoke("audio_status");
+  await expect.poll(async () => (await builtinTheme()).track).toBe("Ночное свечение");
+  await expect.poll(async () => (await builtinTheme()).positionMs).toBeGreaterThan(250);
+  console.log("Built-in theme: played with default settings and no imported audio.");
   const config = await invoke("audio_config");
   const global = await wav("Общая тема " + marker, 440, 26000);
   const local = await wav("Тема игры " + marker, 523, 650);

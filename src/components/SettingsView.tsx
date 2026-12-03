@@ -11,7 +11,7 @@ type SwitchKey =
 const switches: [SwitchKey, string][] = [
   ["adaptiveColors", "Акцент в цвет игры"],
   ["transitions", "Плавная смена оформления"],
-  ["glass", "Размытие панелей"],
+  ["glass", "Стеклянные панели"],
   ["showWidgets", "Виджеты на главной"],
   ["liveBackgrounds", "Живые фоны игр"],
   ["reducedMotion", "Уменьшенное движение"],

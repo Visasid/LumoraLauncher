@@ -132,8 +132,13 @@ export function AchievementPanel({ game, prefs, revision, close }: {
     <button className="icon close-dialog" onClick={close} aria-label="Закрыть достижения"><X /></button>
     <h2 id="ach-title">Достижения игры</h2>
     <p>{game.title}</p>
-    {summary && <div className="ach-overview">
-      <div><strong>{summary.earned} / {summary.total}</strong><span>{percent(summary)}%</span><progress max={100} value={percent(summary)} /></div>
+    {summary && <div className="ach-overview" data-completed={complete(summary)}>
+      <div className="ach-overview-progress">
+        <strong>{summary.earned} <span>/ {summary.total}</span></strong>
+        <span>{percent(summary)}%</span>
+        <progress className="achievement-progress" aria-label="Прогресс достижений"
+          max={summary.total || 1} value={summary.earned} />
+      </div>
       <p>Steam · {summary.officialEarned} / {summary.officialTotal}{summary.customized && " · прогресс с учётом ваших изменений"}</p>
       {complete(summary) && <p className="ach-complete"><Trophy /> Полностью завершена{summary.completedAt ? " · " + displayDate(summary.completedAt) : ""}</p>}
     </div>}

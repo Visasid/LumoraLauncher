@@ -1,4 +1,4 @@
-use crate::audio::{owned_track, Track};
+use crate::audio::{owned_track, Track, BUILTIN_TRACK};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -37,7 +37,8 @@ impl Positions {
             .into_iter()
             .filter(|(key, position)| {
                 valid_key(key)
-                    && owned_track(&position.file)
+                    && (owned_track(&position.file)
+                        || (key == "lumora-theme" && position.file == BUILTIN_TRACK))
                     && position.start <= 21600
                     && position.milliseconds <= 96 * 3600 * 1000
             })

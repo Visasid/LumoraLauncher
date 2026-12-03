@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
       toastSeconds: 5, toastPosition: "bottomRight", sound: false, volume: 0,
       minimumRarity: 0, muteWhenPlaying: false, systemWhenHidden: false, retryOffline: true };
     let music = {
-      settings: { musicEnabled: true, musicVolume: 30, normalizeVolume: true, uiEnabled: true, uiVolume: 22,
+      settings: { musicEnabled: true, builtinMusic: true, musicVolume: 30, normalizeVolume: true, uiEnabled: true, uiVolume: 22,
         startupVolume: 42, fadeMs: 1000, pauseMinimized: true, rememberPosition: true },
       playlist: { tracks: [], order: "sequence", repeat: true, volume: 100 },
     };
@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
     const game = { id: "local", title: "Испытание", subtitle: "", description: "", genre: "Приключения",
       year: "", accent: "#c4b5fd", hero: "/art/rpg.webp", cover: "/art/rpg-cover.webp", favorite: false, wordmark: "local", chapter: "" };
     const other = { ...game, id: "other", title: "Финал" };
-    const summary = { total: 1500, earned: 0, widget: true, officialTotal: 1500, officialEarned: 0, customized: false, completedAt: null };
+    const summary = { total: 1500, earned: 1, widget: true, officialTotal: 1500, officialEarned: 1, customized: false, completedAt: null };
     const done = { ...summary, total: 3, earned: 3, officialEarned: 3, officialTotal: 3 };
     const binding = { appId: 123, mode: "manual", autoMinutes: null, widget: true, spoilers: null };
     const entries = Array.from({ length: summary.total }, (_, index) => ({
@@ -84,6 +84,8 @@ test("music settings save a local playlist and separate sound levels", async ({ 
   await page.goto("/");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
   const panel = page.getByRole("region", { name: "Музыка и звуки" });
+  await expect(panel.getByText("При пустом плейлисте играет «Ночное свечение».")).toBeVisible();
+  await panel.getByRole("checkbox", { name: "Встроенная тема при пустом плейлисте" }).uncheck();
   await panel.getByRole("button", { name: "Добавить MP3, WAV, OGG или FLAC" }).click();
   await panel.getByRole("spinbutton", { name: "Начало, с — Тестовая композиция" }).fill("12");
   await panel.getByRole("combobox", { name: "Порядок воспроизведения" }).selectOption("shuffle");
@@ -93,7 +95,7 @@ test("music settings save a local playlist and separate sound levels", async ({ 
   await expect(panel.getByRole("status")).toHaveText("Настройки звука сохранены.");
   const saved = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("audio_config"));
   expect(saved).toMatchObject({
-    settings: { musicVolume: 30, normalizeVolume: false, uiVolume: 0, startupVolume: 42 },
+    settings: { builtinMusic: false, musicVolume: 30, normalizeVolume: false, uiVolume: 0, startupVolume: 42 },
     playlist: { order: "shuffle", tracks: [{ title: "Тестовая композиция", start: 12 }] },
   });
 });
@@ -123,6 +125,11 @@ test("achievements shelter spoilers, virtualize a large catalog, and filter comp
   await page.goto("/");
   await page.locator(".ach-widget").click();
   const panel = page.getByRole("dialog", { name: "Достижения игры" });
+  const progress = panel.getByRole("progressbar", { name: "Прогресс достижений" });
+  await expect(progress).toHaveAttribute("value", "1");
+  await expect(progress).toHaveAttribute("max", "1500");
+  await expect(progress).toHaveCSS("appearance", "none");
+  await expect(panel).toHaveCSS("backdrop-filter", "blur(15px) saturate(1.2)");
   await expect(panel.getByRole("button", { name: /Секретное достижение/ })).toBeVisible();
   await expect(panel.getByText("Имя спойлера")).toHaveCount(0);
   const search = panel.getByRole("textbox", { name: "Поиск достижений" });
@@ -143,6 +150,10 @@ test("achievements shelter spoilers, virtualize a large catalog, and filter comp
   await expect(page.locator(".poster")).toHaveCount(1);
   await expect(page.locator(".poster")).toContainText("Финал");
   await expect(page.locator(".poster")).toHaveAttribute("data-completed", "true");
+  const cardProgress = page.locator(".poster").getByRole("progressbar");
+  await expect(cardProgress).toHaveAttribute("value", "3");
+  await expect(cardProgress).toHaveAttribute("max", "3");
+  await expect(cardProgress).toHaveCSS("appearance", "none");
   await page.getByRole("button", { name: "Коллекции", exact: true }).click();
   await page.getByLabel("Коллекция", { exact: true }).selectOption("__achievement_complete");
   await expect(page.locator(".poster")).toContainText("Финал");

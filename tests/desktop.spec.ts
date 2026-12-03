@@ -4,9 +4,11 @@ const shots = "docs/screenshots";
 test("quality presets update only visual settings and persist across reload", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await expect(page.locator(".top")).toHaveCSS("backdrop-filter", "blur(12px) saturate(1.2)");
   await page.getByRole("button", { name: "Минимальный", exact: true }).click();
   await expect(page.getByLabel("Живые фоны игр")).not.toBeChecked();
-  await expect(page.getByLabel("Размытие панелей")).not.toBeChecked();
+  await expect(page.getByLabel("Стеклянные панели")).not.toBeChecked();
+  await expect(page.locator(".top")).toHaveCSS("backdrop-filter", "none");
   await expect(page.getByLabel("Звук запуска")).toBeChecked();
   await expect(page.getByRole("slider", { name: "Интенсивность параллакса" })).toHaveValue("0");
   await page.reload();
@@ -58,6 +60,7 @@ test("eight complete games, selection, favorites and search survive reload", asy
   await page.getByRole("button", { name: "В избранное", exact: true }).click();
   await page.reload();
   await expect(page.locator(".hero-copy h1")).toHaveText("SpaceGame");
+  await expect(page.locator(".tile[aria-pressed='true'] .tile-heart")).toHaveCSS("filter", /drop-shadow/);
   await page.getByRole("button", { name: "Коллекции", exact: true }).click();
   await expect(page.locator(".poster")).toHaveCount(1);
   await expect(page.locator(".poster")).toContainText("SpaceGame");

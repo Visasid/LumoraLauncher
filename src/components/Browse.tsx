@@ -601,8 +601,9 @@ function GameGrid({
                 <span>
                   <small>{g.genre}</small>
                   <b>{g.title}</b>
-                  {achievements?.preferences.cardProgress && Boolean(progress?.total) &&
-                    <progress className="ach-card-progress" aria-label="Прогресс достижений" max={100} value={percent(progress)} />}
+                  {achievements?.preferences.cardProgress && progress && progress.total > 0 &&
+                    <progress className="achievement-progress ach-card-progress" aria-label="Прогресс достижений"
+                      title={`${progress.earned} / ${progress.total} достижений`} max={progress.total} value={progress.earned} />}
                 </span>
                 {finished && <img className="ach-cover-mark" src="/brand/symbol.svg" alt="Завершено на 100%" />}
                 <ArrowUpRight />
