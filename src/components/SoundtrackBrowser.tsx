@@ -218,8 +218,10 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
 
   function fromSong(song: Song, album: Album, explicit?: Variant): Choice {
     const key = JSON.stringify([album.id, song.id]);
+    const isSaved = (file: Variant) => originals.has(audioKey(file.id));
     const variant = explicit ?? song.variants.find(file => audioKey(file.id) === variants[key])
-      ?? song.variants.find(file => file.license && file.format === prefs?.preferredFormat)
+      ?? song.variants.find(file => (file.license || isSaved(file)) && file.format === prefs?.preferredFormat)
+      ?? song.variants.find(isSaved)
       ?? song.variants.find(file => file.license) ?? song.variants[0];
     const file = variant && originals.get(audioKey(variant.id));
     return { key, variant, title: song.title, album: album.title, bytes: variant?.bytes ?? undefined,
@@ -300,8 +302,15 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
     setWorking(true);
     try {
       const result = await audio.pick(32);
+      if (result.tracks.length) {
+        await reload();
+        if (category !== "local") {
+          setSort("latest");
+          switchCategory("local");
+        }
+        setNotice("Файлы в музыкальной библиотеке · " + result.tracks.length);
+      }
       if (result.failures.length) report(result.failures.join(" "));
-      if (result.tracks.length) await reload();
     } catch (problem) { report(problem); }
     finally { setWorking(false); }
   }
@@ -449,12 +458,14 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
           <div><h3>{albumPage.album.title}</h3>
             <small>{[sourceNames[albumPage.album.source], artistLine(albumPage.album)].filter(Boolean).join(" · ")}</small>
             {albumPage.album.source === "archive" && <small>
-              {albumPage.album.available ? "Разрешённых композиций · " + albumPage.album.available : "Доступна страница источника"}
+              {albumPage.album.available ? "Разрешённых композиций · " + albumPage.album.available : "Разрешение на аудиофайлы в Lumora не подтверждено"}
             </small>}
           </div>
         </div>
         <div className="soundtrack-actions soundtrack-album-actions">
           <button className="secondary" onClick={() => openSite(albumPage.album.url)}><ExternalLink /> Открыть страницу альбома</button>
+          {albumPage.album.source === "archive" && <button className="secondary" disabled={working}
+            onClick={() => void importLocal()}><FolderOpen /> Добавить из файла</button>}
           {albumPage.album.source === "ostdb" && <>
             <button className="secondary" disabled={!prefs?.archive} onClick={() => {
               const { title, id } = albumPage.album;
@@ -478,26 +489,37 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
               const choice = fromSong(song, albumPage.album);
               const variant = choice.variant;
               const progress = variant && queueById.get(audioKey(variant.id));
+              const available = playable(choice);
               return <li key={song.id}>
-                <input type="checkbox" aria-label={"Выбрать " + song.title} checked={Boolean(selected[choice.key])}
-                  disabled={working || !playable(choice)} onChange={() => toggle(choice)} />
-                <button className="icon" aria-label={"Прослушать " + song.title} disabled={!playable(choice)}
-                  onClick={() => void listen(choice)}><Play /></button>
+                <div className="soundtrack-row-controls">
+                  {available ? <>
+                    <input type="checkbox" aria-label={"Выбрать " + song.title} checked={Boolean(selected[choice.key])}
+                      disabled={working} onChange={() => toggle(choice)} />
+                    <button className="icon" aria-label={"Прослушать " + song.title} onClick={() => void listen(choice)}><Play /></button>
+                  </> : <button className="icon soundtrack-open-source" aria-label={"Открыть альбом на сайте · " + song.title}
+                    title="Открыть альбом на Internet Archive" onClick={() => openSite(albumPage.album.url)}><ExternalLink /></button>}
+                </div>
                 <div className="soundtrack-track-title"><strong>{song.number != null ? song.number + ". " : ""}{song.title}</strong>
-                  <small>{[song.artist, choice.track ? "В библиотеке" : variant?.restricted ? "Файл недоступен" : licenseLabel(variant?.license),
+                  <small>{[song.artist, choice.track ? "В библиотеке" : variant?.restricted ? "Ограничен источником" :
+                    variant?.license ? licenseLabel(variant.license) : "Только на сайте · разрешение не указано",
                     progress && phaseNames[progress.phase]].filter(Boolean).join(" · ")}</small>
                   {progress?.phase === "downloading" && <progress aria-label={"Загрузка " + song.title}
                     max={progress.total ?? undefined} value={progress.total ? progress.received : undefined} />}
                 </div>
-                <small>{[timeLabel(song.durationMs), variant?.bytes != null ? sizeLabel(variant.bytes) : ""].filter(Boolean).join(" · ")}</small>
+                <small>{[timeLabel(song.durationMs), song.variants.length === 1 ? variant?.format.toUpperCase() : "",
+                  variant?.bytes != null ? sizeLabel(variant.bytes) : ""].filter(Boolean).join(" · ")}</small>
                 {variant?.license && <button className="icon" aria-label={"Лицензия " + song.title} onClick={() => openSite(variant.license!)}>
                   <ExternalLink />
                 </button>}
-                {variant && <select aria-label={"Формат " + song.title} disabled={working} value={audioKey(variant.id)}
+                {variant && song.variants.length > 1 && <select aria-label={"Формат " + song.title} disabled={working} value={audioKey(variant.id)}
                   onChange={event => changeVariant(song, albumPage.album, event.target.value)}>
-                  {song.variants.map(file => <option key={audioKey(file.id)} value={audioKey(file.id)}>
-                    {file.format.toUpperCase()}{file.bytes != null ? " · " + sizeLabel(file.bytes) : ""}{!file.license ? " · только источник" : ""}
-                  </option>)}
+                  {song.variants.map(file => {
+                    const saved = originals.has(audioKey(file.id));
+                    return <option key={audioKey(file.id)} value={audioKey(file.id)}>
+                      {file.format.toUpperCase()}{file.bytes != null ? " · " + sizeLabel(file.bytes) : ""}
+                      {saved ? " · в библиотеке" : file.license ? "" : " · только источник"}
+                    </option>;
+                  })}
                 </select>}
               </li>;
             })}

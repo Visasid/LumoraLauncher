@@ -26,14 +26,17 @@ test("combines catalogs, previews and saves only the selected format across disp
     let release: ((cancelled: boolean) => void) | undefined;
     let chosen: { item: string; file: string }[] = [];
     let saved: unknown;
+    let opened = "";
+    let imported = false;
+    const localFile = "b".repeat(32) + ".mp3";
     let failArchive = false;
     Object.assign(window, {
       isTauri: true,
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: "main" } }, transformCallback: () => 1,
         invoke: async (command: string, args: {
-          id?: string; source?: string; owner?: string; value?: unknown;
-          files?: typeof chosen; action?: { type: string; positionMs?: number }; request?: { owner: string; category: string };
+          id?: string; source?: string; owner?: string; value?: unknown; url?: string;
+          files?: typeof chosen; action?: { type: string; positionMs?: number; file?: string }; request?: { owner: string; category: string };
         } = {}) => {
           if (command === "bootstrap") return { games: [], selectedId: "", settings, artwork: {}, appearance: {},
             library: { entries: {}, collections: [], sessions: [], totalSeconds: 0, sessionCount: 0, totals: {}, pinned: [], hidden: [] } };
@@ -50,7 +53,16 @@ test("combines catalogs, previews and saves only the selected format across disp
               errors: failArchive ? ["Не удалось подключиться к Internet Archive."] : [], more: false };
           }
           if (command === "soundtrack_album") return args.source === "ostdb" ? { album: official, tracks: [] } : { album: archive, tracks };
-          if (command === "music_library") return { files: [], games: { route: "Маршрут" }, bytes: 0, folder: "fixture" };
+          if (command === "soundtrack_open") { opened = args.url ?? ""; return; }
+          if (command === "test_opened") return opened;
+          if (command === "audio_pick") {
+            imported = true;
+            return { tracks: [{ file: localFile, title: "Локальная орбита", start: 0 }], failures: [] };
+          }
+          if (command === "music_library") return { files: imported ? [{
+            file: localFile, title: "Локальная орбита", bytes: 2800000, format: "mp3", durationMs: 173000,
+            provider: "local", usedBy: [], global: false, album: null, artist: null,
+          }] : [], games: { route: "Маршрут" }, bytes: imported ? 2800000 : 0, folder: "fixture" };
           if (command === "audio_status") return { playing: true, track: null, error: null, preview };
           if (command === "soundtrack_stop_preview") { preview = null; return; }
           if (command === "soundtrack_preview") {
@@ -58,6 +70,9 @@ test("combines catalogs, previews and saves only the selected format across disp
             return preview.file;
           }
           if (command === "music_preview" && preview && args.action?.type === "seek") preview.positionMs = args.action.positionMs ?? 0;
+          if (command === "music_preview" && args.action?.type === "play") {
+            preview = { owner: args.owner!, file: args.action.file!, phase: "playing", positionMs: 0, durationMs: 173000, seekable: true };
+          }
           if (command === "soundtrack_download") {
             chosen = args.files ?? [];
             const cancelled = await new Promise<boolean>(resolve => { release = resolve; });
@@ -93,7 +108,10 @@ test("combines catalogs, previews and saves only the selected format across disp
   await expect(dialog.getByRole("button", { name: "Spotify", exact: true })).toBeEnabled();
   await dialog.getByRole("button", { name: "К результатам" }).click();
   await dialog.getByRole("button", { name: /Долина в сумерках/ }).click();
-  await expect(dialog.getByRole("button", { name: "Прослушать Тихая орбита" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Прослушать Тихая орбита" })).toHaveCount(0);
+  await expect(dialog.getByRole("checkbox", { name: "Выбрать Тихая орбита" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Открыть альбом на сайте · Тихая орбита" }).click();
+  expect(await invoke("test_opened")).toBe("https://archive.org/details/dusk");
   await dialog.getByRole("combobox", { name: "Формат Первый свет" }).selectOption(JSON.stringify(["dusk", "First.flac"]));
   await dialog.getByRole("button", { name: "Прослушать Первый свет" }).click();
   const seek = dialog.getByRole("slider", { name: "Позиция предпрослушивания" });
@@ -128,12 +146,19 @@ test("combines catalogs, previews and saves only the selected format across disp
   await page.keyboard.press("Enter");
   const picker = page.getByRole("dialog", { name: "Куда добавить композиции" });
   await expect(picker).toBeVisible();
+  await expect(picker.getByRole("button", { name: "Общий плейлист Lumora", exact: true })).toBeFocused();
   await picker.getByRole("button", { name: "Маршрут", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(destination).toBeFocused();
   await expect(destination).toHaveValue("route");
+  await dialog.getByRole("button", { name: "Добавить из файла", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Локальная библиотека", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByRole("button", { name: "Прослушать Локальная орбита" }).click();
+  await expect(dialog.getByRole("button", { name: "Пауза", exact: true })).toBeEnabled();
+  await dialog.getByRole("checkbox", { name: "Выбрать Локальная орбита" }).check();
+  await expect(dialog.getByRole("button", { name: "Добавить выбранные" })).toBeEnabled();
   await invoke("test_fail_archive");
-  await dialog.getByRole("button", { name: "Найти", exact: true }).click();
+  await dialog.getByRole("button", { name: "Все результаты", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText(/Не удалось подключиться к Internet Archive/);
   await expect(dialog.getByRole("button", { name: /Далёкие звёзды/ })).toBeVisible();
   await dialog.getByRole("button", { name: "Закрыть", exact: true }).click();

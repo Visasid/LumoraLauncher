@@ -92,6 +92,8 @@
 .soundtrack-tracks > li { min-height: 49px; padding: 5px 7px; border-bottom: 1px solid var(--music-line); }
 .soundtrack-tracks > li:has(input:checked) { background: var(--music-panel); border-radius: 8px; }
 .soundtrack-tracks .icon, .soundtrack-player .icon, .soundtrack-picked .icon { width: 32px; height: 32px; flex: 0 0 32px; }
+.soundtrack-row-controls { display: flex; align-items: center; gap: 8px; min-width: 53px; }
+.soundtrack-row-controls .soundtrack-open-source { margin-inline-start: auto; }
 .soundtrack-track-title { flex: 1 1 100px; min-width: 0; overflow-wrap: anywhere; }
 .soundtrack-tracks input[type="checkbox"], .soundtrack-player input[type="range"] { accent-color: var(--accent); }
 .soundtrack-player {
