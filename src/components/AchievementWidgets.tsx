@@ -111,20 +111,22 @@ export function AchievementStatistics({ overview, games, revision, open }: {
   </section>;
 }
 
-function chime(rank: number, volume: number) {
+export function playAchievementCue(rank: number, volume: number, completed: boolean) {
   window.dispatchEvent(new CustomEvent("lumora:achievement-sound", { detail: { rank, volume } }));
-  if (!document.hidden) void audio.cue(rank >= 2 ? "rareAchievement" : "achievement", volume).catch(() => {});
+  const cue = completed ? "gameCompletion" : rank >= 4 ? "legendaryAchievement"
+    : rank === 3 ? "epicAchievement" : rank === 2 ? "rareAchievement" : "achievement";
+  if (!document.hidden) void audio.cue(cue, volume).catch(() => {});
 }
 export function AchievementToast({ awards, preferences, glass, dismiss }: {
   awards: Award[]; preferences: Preferences; glass: boolean; dismiss: () => void;
 }) {
   const rank = Math.max(...awards.map(award => rarityRank(award.rarity)));
+  const award = awards.find(value => value.completed) ?? awards[0];
   useEffect(() => {
-    if (preferences.sound && preferences.volume > 0) chime(rank, preferences.volume);
+    if (preferences.sound && preferences.volume > 0) playAchievementCue(rank, preferences.volume, award.completed);
     const timeout = setTimeout(dismiss, preferences.toastSeconds * 1000);
     return () => clearTimeout(timeout);
-  }, [awards, dismiss, preferences.sound, preferences.toastSeconds, preferences.volume, rank]);
-  const award = awards.find(value => value.completed) ?? awards[0];
+  }, [award.completed, awards, dismiss, preferences.sound, preferences.toastSeconds, preferences.volume, rank]);
   const target = document.querySelector("dialog[open]:modal") ?? document.body;
   return createPortal(<div role="status" className="ach-toast" data-position={preferences.toastPosition} data-glass={glass}
     data-rarity={preferences.rarity ? rank : -1} data-effects={preferences.rareEffects} data-completed={award.completed}>

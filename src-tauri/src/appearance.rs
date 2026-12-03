@@ -28,6 +28,7 @@ pub struct Appearance {
     pub darkness: Option<u8>,
     pub logo_size: Option<u8>,
     pub center_logo: bool,
+    pub launch_mode: Option<crate::db::StartupMode>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]

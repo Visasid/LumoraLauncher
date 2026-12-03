@@ -130,8 +130,27 @@ pub enum Cue {
     Menu,
     Confirm,
     Back,
+    Navigation,
+    GameLaunch,
+    GameReturn,
+    Error,
     Achievement,
     RareAchievement,
+    EpicAchievement,
+    LegendaryAchievement,
+    GameCompletion,
+}
+
+impl Cue {
+    pub fn priority(self) -> u8 {
+        match self {
+            Self::GameCompletion => 5,
+            Self::LegendaryAchievement | Self::GameLaunch | Self::Error => 4,
+            Self::EpicAchievement | Self::GameReturn | Self::Startup => 3,
+            Self::RareAchievement | Self::Achievement => 2,
+            _ => 1,
+        }
+    }
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -372,10 +391,20 @@ fn choose_playlist(
 }
 
 #[tauri::command]
-pub async fn audio_cue(state: State<'_, AppState>, cue: Cue, level: Option<u8>) -> Result<()> {
+pub async fn audio_cue(
+    state: State<'_, AppState>,
+    cue: Cue,
+    level: Option<u8>,
+    timeline_ms: Option<u16>,
+) -> Result<()> {
     let state = state.inner().clone();
     let volume = match cue {
-        Cue::Achievement | Cue::RareAchievement => level.unwrap_or(40).min(100),
+        Cue::Achievement
+        | Cue::RareAchievement
+        | Cue::EpicAchievement
+        | Cue::LegendaryAchievement
+        | Cue::GameCompletion => level.unwrap_or(40).min(100),
+        Cue::GameLaunch | Cue::GameReturn | Cue::Error => level.unwrap_or(55).min(100),
         _ => {
             with_database(state.clone(), move |db| {
                 let settings = db.audio_config()?.settings;
@@ -388,7 +417,12 @@ pub async fn audio_cue(state: State<'_, AppState>, cue: Cue, level: Option<u8>) 
             .await?
         }
     };
-    state.audio.cue(cue, volume)
+    let tempo = if matches!(cue, Cue::GameLaunch) {
+        660.0 / f32::from(timeline_ms.unwrap_or(660).clamp(300, 660))
+    } else {
+        1.0
+    };
+    state.audio.cue(cue, volume, tempo)
 }
 
 #[tauri::command]

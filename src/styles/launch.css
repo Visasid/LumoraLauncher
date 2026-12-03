@@ -1,0 +1,158 @@
+.app {
+  --launch-time: 660ms;
+  --launch-ease: cubic-bezier(0.22, 0.74, 0.24, 1);
+}
+.wordmark-content {
+  display: inline-block;
+  max-width: 100%;
+  transform-origin: center;
+}
+.animated .home :is(.rail, .widgets, .dots, .genre, .ornament, .hero-desc, .hero-actions, .meta),
+.animated.app > :is(.top, .page, .backdrop),
+.animated .wordmark-content {
+  transition: transform var(--launch-time) var(--launch-ease), opacity var(--launch-time) var(--launch-ease);
+}
+.app[data-launch-scene="prepare"] :is(.top, .page, .backdrop, .launch-shade,
+  .rail, .widgets, .dots, .genre, .ornament, .hero-desc, .hero-actions, .meta, .wordmark-content) {
+  transition: none;
+}
+.app:is([data-launch-scene="enter"], [data-launch-scene="prepare"]) {
+  & > .top, & .rail { opacity: 0; transform: translateY(-72px); }
+  & > .page, & .home :is(.widgets, .dots, .genre, .ornament, .hero-desc, .hero-actions, .meta) {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+  &[data-launch-shared="true"] .wordmark-content {
+    transform: translate(var(--launch-x, 0), var(--launch-y, 0)) scale(var(--launch-scale, 1));
+  }
+  &[data-launch-shared="false"] .wordmark-content { opacity: 0; }
+  &[data-launch-zoom="true"] > .backdrop { transform: scale(1.07); }
+  & > .launch-shade { opacity: 1; }
+}
+.launch-shade {
+  --launch-dark: transparent;
+  --launch-edge: transparent;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 51% 43%, transparent 34%, var(--launch-edge)), var(--launch-dark);
+  opacity: 0;
+  transition: opacity var(--launch-time) var(--launch-ease);
+}
+.app[data-launch-dim="true"] > .launch-shade { --launch-dark: #090b1680; }
+.app[data-launch-vignette="true"] > .launch-shade { --launch-edge: #05050dd9; }
+.launch-view {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  pointer-events: none;
+}
+.launch-view button { pointer-events: auto; }
+.launch-view .launch-title {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  max-width: 84%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  margin: 0;
+  animation: launch-title-in var(--launch-time) var(--launch-ease) both;
+}
+.launch-title img { max-height: 30vh; max-width: 100%; object-fit: contain; }
+.launch-view:not([data-mode="off"]) .launch-status {
+  margin-top: min(42vh, 310px);
+  animation: launch-status-in 260ms calc(var(--launch-time) * 0.8) both;
+}
+.launch-view:not([data-mode="off"]) button { animation: launch-status-in 230ms calc(var(--launch-time) * 0.8) both; }
+.launch-view[data-mode="off"] {
+  inset: auto 16px 16px auto;
+  align-items: start;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #191a2c;
+}
+.launch-status, .recap-awards h3 { display: flex; align-items: center; gap: 10px; }
+.launch-status small, .recap-game time, .recap-awards li small, .recap-sync { display: block; color: var(--muted); }
+.launch-indicator {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  aspect-ratio: 1;
+}
+.launch-indicator img { width: 21px; }
+.launch-indicator::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+}
+.launch-view:not([data-mode="off"]) .launch-indicator::before { animation: launch-spin 1.6s linear infinite; }
+@keyframes launch-title-in {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 24px)) scale(0.92); }
+}
+@keyframes launch-status-in {
+  from { opacity: 0; translate: 0 8px; visibility: hidden; }
+}
+@keyframes launch-spin { to { rotate: 360deg; } }
+.launch-notice { align-items: start; max-width: min(92vw, 480px); }
+.launch-notice p { margin: 4px 0; }
+.launch-notice-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.session-list[data-recaps="true"] .session-row {
+  grid-template-columns: 2fr 1.3fr 1fr minmax(70px, 0.55fr) minmax(70px, 0.42fr);
+}
+.session-recap {
+  width: min(380px, calc(100% - 28px));
+  max-height: calc(100% - 94px);
+  overflow: auto;
+  position: absolute;
+  inset: auto 16px 16px auto;
+  z-index: 7;
+  padding: 15px;
+  display: grid;
+  gap: 12px;
+  border: 1px solid color-mix(in srgb, var(--widget-accent) 40%, #34354a);
+  border-radius: 17px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--widget-accent) 18%, #171829), #121422 78%);
+  box-shadow: 0 16px 40px #0606117a;
+}
+.glass .session-recap { background: var(--glass-surface); backdrop-filter: blur(15px) saturate(1.2); }
+.session-recap[data-completed="true"] { border-color: #edca7e85; }
+.session-recap header, .recap-game { display: flex; gap: 10px; align-items: center; }
+.session-recap header img { width: 22px; }
+.session-recap header button { margin-left: auto; }
+.recap-game > img { width: 86px; height: 52px; object-fit: cover; border-radius: 7px; border: 1px solid var(--line); }
+.recap-game h2 { font-size: 1.2em; margin: 0; }
+.recap-times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 0;
+  padding-block: 9px;
+  border-block: 1px solid var(--line);
+}
+.recap-times dt { font-size: 0.83em; color: var(--muted); }
+.recap-times dd { margin: 2px 0 0; font-size: 1.17em; font-weight: 650; font-variant-numeric: tabular-nums; }
+.recap-awards h3 { margin: 0; font-size: 1em; }
+.recap-awards h3 b { margin-left: auto; color: var(--widget-accent); }
+.recap-awards ul { display: grid; gap: 5px; list-style: none; padding: 0; margin: 8px 0 0; }
+.recap-awards li {
+  display: flex; gap: 10px; align-items: center;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--ach-rarity, #aaa4c0) 38%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ach-rarity, #aaa4c0) 10%, transparent);
+}
+.recap-awards .ach-icon { width: 29px; height: 29px; }
+.recap-progress { display: flex; align-items: center; gap: 8px; font-size: 0.85em; margin-top: 8px; }
+.recap-progress > div { flex: 1; height: 6px; border-radius: 5px; overflow: hidden; background: #ffffff20; }
+.recap-progress i { height: 100%; display: block; border-radius: inherit; background: var(--widget-accent); }

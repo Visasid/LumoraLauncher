@@ -4,13 +4,17 @@ use crate::{
     loudness::Loudness,
     music_positions::Positions,
 };
+use rodio::cpal::{
+    self,
+    traits::{DeviceTrait, HostTrait},
+};
 use rodio::{buffer::SamplesBuffer, Decoder, OutputStream, OutputStreamBuilder, Sink};
 use std::{
     fs::File,
     io::Cursor,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
         Arc, Mutex,
     },
@@ -34,8 +38,16 @@ pub struct Scene {
 
 enum Message {
     Scene(Scene),
-    Cue(Cue, u8),
+    Cue(Cue, u8, f32),
+    Handoff,
     Save(Sender<()>),
+}
+
+struct Effect {
+    cue: Cue,
+    sink: Sink,
+    volume: f32,
+    fading: bool,
 }
 
 struct Deck {
@@ -50,11 +62,17 @@ struct Deck {
 struct Engine {
     root: PathBuf,
     stream: Option<OutputStream>,
+    device_name: Option<String>,
+    device_error: Arc<AtomicBool>,
+    check_device: Instant,
+    retry_device: Option<Instant>,
+    resume_track: Option<Duration>,
     scene: Option<Scene>,
     current: Option<Deck>,
     outgoing: Option<Deck>,
     fade: Duration,
-    effects: Vec<Sink>,
+    effects: Vec<Effect>,
+    duck_gain: f32,
     order: Vec<usize>,
     cursor: usize,
     stopped: bool,
@@ -93,13 +111,17 @@ impl Runtime {
             .map_err(|_| "Музыка временно недоступна.".into())
     }
 
-    pub fn cue(&self, kind: Cue, volume: u8) -> Result<()> {
+    pub fn cue(&self, kind: Cue, volume: u8, tempo: f32) -> Result<()> {
         if volume > 0 {
             self.send
-                .send(Message::Cue(kind, volume))
+                .send(Message::Cue(kind, volume, tempo))
                 .map_err(|_| "Звук временно недоступен.".to_string())?;
         }
         Ok(())
+    }
+
+    pub fn handoff(&self) {
+        let _ = self.send.send(Message::Handoff);
     }
 
     pub fn status(&self) -> AudioStatus {
@@ -123,11 +145,17 @@ impl Engine {
         Self {
             root,
             stream: None,
+            device_name: None,
+            device_error: Arc::new(AtomicBool::new(false)),
+            check_device: Instant::now(),
+            retry_device: None,
+            resume_track: None,
             scene: None,
             current: None,
             outgoing: None,
             fade: Duration::ZERO,
             effects: vec![],
+            duck_gain: 1.0,
             order: vec![],
             cursor: 0,
             stopped: false,
@@ -155,7 +183,10 @@ impl Engine {
                     };
                     (deck.gain - goal).abs() > 0.0001
                 });
-            let timeout = if fade_active {
+            let timeout = if fade_active
+                || self.duck_gain < 0.999
+                || self.effects.iter().any(|effect| effect.cue.priority() >= 3)
+            {
                 Duration::from_millis(25)
             } else if self.current.is_some() || !self.effects.is_empty() {
                 Duration::from_millis(200)
@@ -164,11 +195,18 @@ impl Engine {
             };
             match receive.recv_timeout(timeout) {
                 Ok(Message::Scene(scene)) => self.change_scene(scene),
-                Ok(Message::Cue(cue, volume)) => match self.play_cue(cue, volume) {
+                Ok(Message::Cue(cue, volume, tempo)) => match self.play_cue(cue, volume, tempo) {
                     Ok(()) if matches!(cue, Cue::Startup) => self.startup_count += 1,
                     Ok(()) => {}
                     Err(error) => self.error = Some(error),
                 },
+                Ok(Message::Handoff) => {
+                    for effect in &mut self.effects {
+                        if matches!(effect.cue, Cue::GameLaunch) {
+                            effect.fading = true;
+                        }
+                    }
+                }
                 Ok(Message::Save(done)) => {
                     self.checkpoint();
                     let _ = done.send(());
@@ -214,10 +252,25 @@ impl Engine {
 
     fn ensure_stream(&mut self) -> Result<&OutputStream> {
         if self.stream.is_none() {
-            self.stream = Some(
-                OutputStreamBuilder::open_default_stream()
-                    .map_err(|_| "Windows не предоставила устройство вывода звука.")?,
-            );
+            let device = cpal::default_host().default_output_device();
+            let error = Arc::new(AtomicBool::new(false));
+            let flag = error.clone();
+            let stream = device.as_ref().and_then(|device| {
+                let builder = OutputStreamBuilder::from_device(device.clone()).ok()?;
+                builder
+                    .with_error_callback(move |_| flag.store(true, Ordering::Relaxed))
+                    .open_stream_or_fallback()
+                    .ok()
+            });
+            let Some(stream) = stream else {
+                self.retry_device = Some(Instant::now() + Duration::from_secs(2));
+                return Err("Windows не предоставила устройство вывода звука.".into());
+            };
+            self.device_name = device.and_then(|device| device.name().ok());
+            self.device_error = error;
+            self.check_device = Instant::now() + Duration::from_secs(2);
+            self.retry_device = None;
+            self.stream = Some(stream);
         }
         Ok(self.stream.as_ref().expect("configured above"))
     }
@@ -256,6 +309,7 @@ impl Engine {
             let _ = self.positions.save();
         }
         if !retain {
+            self.resume_track = None;
             if next.settings.remember_position {
                 self.remember();
             }
@@ -284,7 +338,41 @@ impl Engine {
     }
 
     fn tick(&mut self, delta: Duration) {
-        self.effects.retain(|effect| !effect.empty());
+        let now = Instant::now();
+        if self.retry_device.is_some_and(|deadline| now >= deadline) {
+            self.retry_device = None;
+            self.stopped = false;
+        }
+        if self.stream.is_some()
+            && (now >= self.check_device || self.device_error.load(Ordering::Relaxed))
+        {
+            self.check_device = now + Duration::from_secs(2);
+            let default = cpal::default_host()
+                .default_output_device()
+                .and_then(|device| device.name().ok());
+            if self.device_error.load(Ordering::Relaxed) || default != self.device_name {
+                if let Some(deck) = self.current.take() {
+                    self.resume_track = Some(deck.sink.get_pos().max(deck.start));
+                }
+                self.outgoing = None;
+                self.effects.clear();
+                self.stream = None;
+                self.stopped = false;
+            }
+        }
+        for effect in self.effects.iter_mut().filter(|effect| effect.fading) {
+            effect.volume = (effect.volume - delta.as_secs_f32() * 5.0).max(0.0);
+            effect.sink.set_volume(effect.volume);
+        }
+        self.effects
+            .retain(|effect| !effect.sink.empty() && effect.volume > 0.0);
+        let duck: f32 = if self.effects.iter().any(|effect| effect.cue.priority() >= 3) {
+            0.49
+        } else {
+            1.0
+        };
+        self.duck_gain +=
+            (duck - self.duck_gain).clamp(-delta.as_secs_f32() * 8.0, delta.as_secs_f32() * 3.7);
         let step = if self.fade.is_zero() {
             1.0
         } else {
@@ -301,7 +389,8 @@ impl Engine {
         };
         if let Some(deck) = &mut self.outgoing {
             deck.gain = fade_gain(deck.gain, 0.0);
-            deck.sink.set_volume(deck.gain * deck.volume);
+            deck.sink
+                .set_volume(deck.gain * deck.volume * self.duck_gain * 0.72);
             if deck.gain == 0.0 || deck.sink.empty() {
                 self.outgoing = None;
             }
@@ -325,7 +414,8 @@ impl Engine {
                     deck.sink.pause();
                 }
             }
-            deck.sink.set_volume(deck.gain * deck.volume);
+            deck.sink
+                .set_volume(deck.gain * deck.volume * self.duck_gain * 0.72);
         }
         if volume > 0.0 && !self.stopped && !self.order.is_empty() {
             if self.current.as_ref().is_some_and(|deck| deck.sink.empty()) {
@@ -354,12 +444,16 @@ impl Engine {
         let scene = self.scene.as_ref().expect("active playlist");
         let index = self.order[self.cursor];
         let track = scene.playlist.tracks[index].clone();
-        let start = if scene.settings.remember_position {
-            self.positions.get(&scene.key, &track)
-        } else {
-            None
-        }
-        .unwrap_or_else(|| Duration::from_secs(u64::from(track.start)));
+        let start = self
+            .resume_track
+            .or_else(|| {
+                if scene.settings.remember_position {
+                    self.positions.get(&scene.key, &track)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| Duration::from_secs(u64::from(track.start)));
         let sink = Sink::connect_new(self.ensure_stream()?.mixer());
         sink.set_volume(0.0);
         if track.file == BUILTIN_TRACK {
@@ -380,13 +474,28 @@ impl Engine {
             adjustment: 1.0,
             start,
         });
+        self.resume_track = None;
         self.error = None;
         Ok(())
     }
 
-    fn play_cue(&mut self, cue: Cue, volume: u8) -> Result<()> {
+    fn play_cue(&mut self, cue: Cue, volume: u8, tempo: f32) -> Result<()> {
+        self.effects.retain(|effect| !effect.sink.empty());
+        let priority = cue.priority();
+        if self
+            .effects
+            .iter()
+            .any(|effect| effect.cue.priority() > priority)
+            || (priority <= 1 && self.effects.len() >= 2)
+        {
+            return Ok(());
+        }
+        if priority > 1 {
+            self.effects.clear();
+        }
         let sink = Sink::connect_new(self.ensure_stream()?.mixer());
-        sink.set_volume(f32::from(volume) / 100.0);
+        let volume = f32::from(volume) / 100.0 * 0.72;
+        sink.set_volume(volume);
         match cue {
             Cue::Startup => sink.append(
                 Decoder::try_from(Cursor::new(
@@ -394,12 +503,14 @@ impl Engine {
                 ))
                 .map_err(|_| "Звук запуска недоступен.")?,
             ),
-            other => sink.append(tone(other)),
+            other => sink.append(lumora_tone(other, tempo)),
         }
-        if self.effects.len() >= 8 {
-            self.effects.remove(0);
-        }
-        self.effects.push(sink);
+        self.effects.push(Effect {
+            cue,
+            sink,
+            volume,
+            fading: false,
+        });
         Ok(())
     }
 }
@@ -445,41 +556,69 @@ fn track_order(playlist: &Playlist) -> Vec<usize> {
     order
 }
 
-fn tone(cue: Cue) -> SamplesBuffer {
-    let notes: &[f32] = match cue {
-        Cue::Select => &[659.25],
-        Cue::Page => &[523.25, 783.99],
-        Cue::Menu => &[392.00, 523.25],
-        Cue::Confirm => &[523.25, 659.25, 783.99],
-        Cue::Back => &[659.25, 440.00],
-        Cue::Achievement => &[523.25, 659.25, 783.99],
-        Cue::RareAchievement => &[392.00, 523.25, 659.25, 783.99],
-        Cue::Startup => &[],
+fn lumora_tone(cue: Cue, tempo: f32) -> SamplesBuffer {
+    // Tone intervals and timing define the built-in sound theme for the stable cue IDs.
+    let (notes, spacing, duration): (&[f32], f32, f32) = match cue {
+        Cue::Select => (&[659.25], 0.0, 0.14),
+        Cue::Navigation => (&[493.88], 0.0, 0.10),
+        Cue::Page => (&[493.88, 739.99], 0.035, 0.17),
+        Cue::Menu => (&[369.99, 493.88], 0.028, 0.13),
+        Cue::Confirm => (&[493.88, 587.33, 739.99], 0.031, 0.19),
+        Cue::Back => (&[659.25, 493.88], 0.033, 0.16),
+        Cue::GameLaunch => (
+            &[123.47, 246.94, 369.99, 493.88, 739.99, 987.77],
+            0.129,
+            0.32,
+        ),
+        Cue::GameReturn => (&[739.99, 659.25, 493.88, 246.94], 0.069, 0.39),
+        Cue::Error => (&[369.99, 293.66], 0.068, 0.22),
+        Cue::Achievement => (&[493.88, 659.25, 739.99], 0.069, 0.34),
+        Cue::RareAchievement => (&[369.99, 493.88, 739.99, 987.77], 0.069, 0.43),
+        Cue::EpicAchievement => (&[246.94, 369.99, 493.88, 739.99, 1108.73], 0.072, 0.50),
+        Cue::LegendaryAchievement => (
+            &[164.81, 329.63, 493.88, 659.25, 987.77, 1479.98],
+            0.080,
+            0.56,
+        ),
+        Cue::GameCompletion => (
+            &[123.47, 246.94, 369.99, 493.88, 739.99, 987.77, 1108.73],
+            0.093,
+            0.64,
+        ),
+        Cue::Startup => (&[], 0.0, 0.0),
     };
+    let spacing = spacing / tempo;
+    let duration = duration / tempo.sqrt();
     let sample_rate = 24000;
-    let award = matches!(cue, Cue::Achievement | Cue::RareAchievement);
-    let spacing = if award { 0.075 } else { 0.027 };
-    let duration = if award { 0.38 } else { 0.13 };
-    let samples = (0..((duration + spacing * notes.len() as f32) * sample_rate as f32) as usize)
-        .map(|index| {
+    let length = ((duration + spacing * notes.len() as f32 + 0.10) * sample_rate as f32) as usize;
+    let samples = (0..length)
+        .flat_map(|index| {
             let time = index as f32 / sample_rate as f32;
-            notes
-                .iter()
-                .enumerate()
-                .map(|(i, frequency)| {
-                    let t = time - i as f32 * spacing;
-                    if !(0.0..duration).contains(&t) {
-                        return 0.0;
-                    }
-                    let attack = (t / 0.008).min(1.0);
-                    let release = (1.0 - t / duration).powi(3);
-                    let phase = std::f32::consts::TAU * frequency * t;
-                    (phase.sin() + 0.15 * (phase * 2.0).sin()) * attack * release * 0.11
-                })
-                .sum()
+            let crystal = |time: f32| {
+                notes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, frequency)| {
+                        let t = time - i as f32 * spacing;
+                        if !(0.0..duration).contains(&t) {
+                            return 0.0;
+                        }
+                        let attack = (t / if *frequency < 300.0 { 0.035 } else { 0.012 }).min(1.0);
+                        let release = (1.0 - t / duration).powi(3);
+                        let phase = std::f32::consts::TAU * frequency * t;
+                        let harmonic = (phase * 2.0).sin() * 0.11 + (phase * 3.01).sin() * 0.05;
+                        (phase.sin() + harmonic) * attack * release * 0.115
+                    })
+                    .sum::<f32>()
+            };
+            let dry = crystal(time);
+            [
+                dry + 0.20 * crystal(time - 0.053),
+                dry + 0.18 * crystal(time - 0.086),
+            ]
         })
         .collect::<Vec<f32>>();
-    SamplesBuffer::new(1, sample_rate, samples)
+    SamplesBuffer::new(2, sample_rate, samples)
 }
 
 #[cfg(test)]
@@ -512,6 +651,6 @@ mod tests {
         assert_eq!(following(1, 2, &playlist), Some(0));
         playlist.order = Order::RepeatTrack;
         assert_eq!(following(1, 2, &playlist), Some(1));
-        assert!(tone(Cue::Confirm).any(|sample| sample != 0.0));
+        assert!(lumora_tone(Cue::Confirm, 1.0).any(|sample| sample != 0.0));
     }
 }

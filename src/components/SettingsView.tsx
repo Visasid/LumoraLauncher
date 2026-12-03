@@ -15,7 +15,7 @@ const switches: [SwitchKey, string][] = [
   ["showWidgets", "Виджеты на главной"],
   ["liveBackgrounds", "Живые фоны игр"],
   ["reducedMotion", "Уменьшенное движение"],
-  ["startupSound", "Звук запуска"],
+  ["startupSound", "Звук заставки Lumora"],
 ];
 type QualitySettings = Pick<Settings, "glass" | "transitions" | "liveBackgrounds" | "coverMotion" | "parallax">;
 const profiles: { label: string; settings: QualitySettings }[] = [

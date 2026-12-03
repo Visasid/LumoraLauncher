@@ -71,8 +71,15 @@ fn rarity(percent: Option<f64>) -> u32 {
     }
 }
 async fn notify(state: AppState, app: &AppHandle, game: String, mut awards: Vec<Award>) {
+    let game_key = game.clone();
+    let _ = with_database(state.clone(), move |db| {
+        crate::game_launch::capture_awards(db, &game_key, None)
+    })
+    .await;
     if !awards.is_empty() {
-        let allowed = with_database(state, |db| {
+        let game_key = game.clone();
+        let award_ids: Vec<_> = awards.iter().map(|award| award.id).collect();
+        let allowed = with_database(state, move |db| {
             let prefs = db.achievement_preferences()?;
             let playing = prefs.mute_when_playing
                 && db
@@ -83,12 +90,21 @@ async fn notify(state: AppState, app: &AppHandle, game: String, mut awards: Vec<
                         |row| row.get(0),
                     )
                     .map_err(text_error)?;
-            Ok((prefs, playing))
+            let mut recap_ids = HashSet::new();
+            for id in award_ids {
+                if crate::game_launch::pending_award(db, &game_key, id)? {
+                    recap_ids.insert(id);
+                }
+            }
+            Ok((prefs, playing, recap_ids))
         })
         .await;
-        if let Ok((prefs, false)) = allowed {
+        if let Ok((prefs, false, recap_ids)) = allowed {
             awards.retain(|award| {
-                prefs.enabled && prefs.notifications && rarity(award.rarity) >= prefs.minimum_rarity
+                prefs.enabled
+                    && prefs.notifications
+                    && !recap_ids.contains(&award.id)
+                    && (award.completed || rarity(award.rarity) >= prefs.minimum_rarity)
             });
             if prefs.system_when_hidden
                 && app.get_webview_window("main").is_none_or(|window| {
@@ -483,6 +499,7 @@ pub enum Trigger {
     Selected,
     Started,
     Scheduled,
+    Finished,
 }
 
 async fn synchronize(
@@ -524,7 +541,7 @@ async fn synchronize(
             Ok(())
         };
     };
-    if trigger == Trigger::Scheduled && target.mode != Mode::Automatic {
+    if matches!(trigger, Trigger::Scheduled | Trigger::Finished) && target.mode != Mode::Automatic {
         return Ok(());
     }
     let now = achievements::epoch();
@@ -552,6 +569,7 @@ async fn synchronize(
     let refresh_progress = target.mode == Mode::Automatic
         && (trigger == Trigger::Manual
             || (trigger == Trigger::Started && elapsed(target.sync.progress_at, 60))
+            || (trigger == Trigger::Finished && !target.active)
             || after_exit
             || elapsed(
                 target.sync.progress_at,
@@ -624,7 +642,11 @@ async fn synchronize(
 }
 pub fn queue(state: AppState, app: AppHandle, game: String, trigger: Trigger) {
     tauri::async_runtime::spawn(async move {
-        if trigger != Trigger::Scheduled {
+        if trigger == Trigger::Finished {
+            let _ = synchronize(state.clone(), app.clone(), game.clone(), trigger).await;
+            // Steam can publish unlocks after its first response following exit.
+            tokio::time::sleep(Duration::from_secs(90)).await;
+        } else if trigger != Trigger::Scheduled {
             let _ = infer(state.clone(), app.clone(), game.clone()).await;
         }
         let _ = synchronize(state, app, game, trigger).await;

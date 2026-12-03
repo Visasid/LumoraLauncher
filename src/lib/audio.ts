@@ -24,7 +24,9 @@ export interface AudioSettings {
 
 export interface AudioConfig { settings: AudioSettings; playlist: Playlist; }
 export interface AudioStatus { track: string | null; playing: boolean; positionMs: number; error: string | null; }
-export type Cue = "startup" | "select" | "page" | "menu" | "confirm" | "back" | "achievement" | "rareAchievement";
+export type Cue = "startup" | "select" | "page" | "menu" | "confirm" | "back" | "navigation"
+  | "gameLaunch" | "gameReturn" | "error" | "achievement" | "rareAchievement"
+  | "epicAchievement" | "legendaryAchievement" | "gameCompletion";
 
 export const emptyPlaylist: Playlist = { tracks: [], order: "sequence", repeat: true, volume: 100 };
 export const audio = {
@@ -34,6 +36,6 @@ export const audio = {
   pick: (remaining: number) => invoke<{ tracks: Track[]; failures: string[] }>("audio_pick", { remaining }),
   scene: (id: string | null, minimized: boolean, running: boolean, boot: boolean) =>
     invoke<void>("audio_scene", { id, minimized, running, boot }),
-  cue: (cue: Cue, level?: number) => invoke<void>("audio_cue", { cue, level }),
+  cue: (cue: Cue, level?: number, timelineMs?: number) => invoke<void>("audio_cue", { cue, level, timelineMs }),
   status: () => invoke<AudioStatus>("audio_status"),
 };

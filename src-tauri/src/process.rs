@@ -5,9 +5,9 @@ use crate::{
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet, VecDeque},
     path::Path,
-    process::Command,
+    process::{Child, Command},
     time::{SystemTime, UNIX_EPOCH},
 };
 use sysinfo::{Process, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -36,6 +36,12 @@ struct Tracking {
     known: HashSet<Identity>,
     requested: u64,
     seen: Option<u64>,
+    #[serde(default = "default_timeout")]
+    timeout: u64,
+}
+
+fn default_timeout() -> u64 {
+    60
 }
 
 fn now() -> u64 {
@@ -60,13 +66,35 @@ fn path_key(path: &Path) -> String {
 
 pub struct Monitor {
     system: System,
+    starting: HashMap<i64, Child>,
+    failures: VecDeque<(i64, String, String)>,
+}
+#[derive(Default)]
+pub struct Updates {
+    pub changed: bool,
+    pub started: Vec<String>,
+    pub finished: Vec<String>,
 }
 impl Monitor {
     pub fn new() -> Result<Self> {
         Ok(Self {
             system: System::new().map_err(text_error)?,
+            starting: HashMap::new(),
+            failures: VecDeque::new(),
         })
     }
+    pub fn failure(&self, session: i64, game: &str) -> Option<String> {
+        self.failures
+            .iter()
+            .find(|(id, key, _)| *id == session && key == game)
+            .map(|(_, _, message)| message.clone())
+    }
+
+    pub fn forget_wait(&mut self, id: i64) {
+        // Dropping the handle does not terminate the external process.
+        self.starting.remove(&id);
+    }
+
     fn refresh(&mut self, paths: bool) {
         let kind = ProcessRefreshKind::nothing().with_exe(if paths {
             UpdateKind::OnlyIfNotSet
@@ -78,6 +106,17 @@ impl Monitor {
     }
 
     pub fn launch(&mut self, db: &Database, id: &str) -> Result<bool> {
+        self.start(db, id, default_timeout(), false)
+            .map(|id| id.is_some())
+    }
+
+    pub fn start(
+        &mut self,
+        db: &Database,
+        id: &str,
+        timeout: u64,
+        recap: bool,
+    ) -> Result<Option<i64>> {
         let input = db.game_to_launch(id)?;
         let active: bool = db
             .connection
@@ -97,8 +136,11 @@ impl Monitor {
         };
         if input.kind == LaunchKind::Uri && expected.is_none() {
             open_store(&input.target)?;
-            return Ok(false);
+            return Ok(None);
         }
+        let baseline = recap
+            .then(|| crate::game_launch::Baseline::read(db, id))
+            .transpose()?;
         self.refresh(expected.is_some());
         let existing = self
             .system
@@ -119,9 +161,15 @@ impl Monitor {
             known: HashSet::new(),
             requested: now(),
             seen: None,
+            timeout,
         };
-        if input.kind == LaunchKind::Exe {
-            let child = spawn_exe(&input)?;
+        let child = if input.kind == LaunchKind::Exe {
+            let mut child = spawn_exe(&input)?;
+            if let Ok(Some(exit)) = child.try_wait() {
+                if !exit.success() {
+                    return Err(format!("Процесс завершился сразу после запуска ({exit})."));
+                }
+            }
             track.root_pid = Some(child.id());
             self.refresh(false);
             track.root = self
@@ -131,54 +179,103 @@ impl Monitor {
                 .find(|p| p.pid().as_u32() == child.id())
                 .map(Identity::current);
             // The child handle was obtained from CreateProcess even if it exited before the first sample.
-            if track.expected.is_none() {
+            if track.expected.is_none() && !recap {
                 track.seen = Some(now());
             }
+            (recap && track.expected.is_none()).then_some(child)
         } else {
             open_store(&input.target)?;
-        }
+            None
+        };
         let details = serde_json::to_string(&track).map_err(text_error)?;
-        db.connection.execute("INSERT INTO sessions(game_id,started_at,seen_at,process_identity) VALUES(?1,datetime(?2,'unixepoch'),datetime(?3,'unixepoch'),?4)",
+        let tx = db.connection.unchecked_transaction().map_err(text_error)?;
+        tx.execute("INSERT INTO sessions(game_id,started_at,seen_at,process_identity) VALUES(?1,datetime(?2,'unixepoch'),datetime(?3,'unixepoch'),?4)",
             params![id,track.requested as i64,track.seen.map(|s| s as i64),details]).map_err(text_error)?;
-        Ok(true)
+        let session_id = tx.last_insert_rowid();
+        if let Some(baseline) = baseline {
+            baseline.insert(&tx, session_id)?;
+        }
+        tx.commit().map_err(text_error)?;
+        self.failures.retain(|(key, _, _)| *key != session_id);
+        if let Some(child) = child {
+            self.starting.insert(session_id, child);
+        }
+        Ok(Some(session_id))
     }
 
     pub fn poll(&mut self, db: &Database, recovering: bool) -> Result<bool> {
+        self.poll_updates(db, recovering)
+            .map(|updates| updates.changed)
+    }
+
+    pub fn poll_updates(&mut self, db: &Database, recovering: bool) -> Result<Updates> {
         let mut query = db
             .connection
-            .prepare("SELECT id,process_identity FROM sessions WHERE status='active'")
+            .prepare("SELECT id,process_identity,game_id FROM sessions WHERE status='active'")
             .map_err(text_error)?;
         let sessions = query
             .query_map([], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
             })
             .map_err(text_error)?
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(text_error)?;
         if sessions.is_empty() {
-            return Ok(false);
+            return Ok(Updates::default());
         }
         let tracks = sessions
             .into_iter()
-            .map(|(id, json)| serde_json::from_str::<Tracking>(&json).map(|t| (id, t)))
+            .map(|(id, json, game)| serde_json::from_str::<Tracking>(&json).map(|t| (id, t, game)))
             .collect::<serde_json::Result<Vec<_>>>()
             .map_err(text_error)?;
-        self.refresh(tracks.iter().any(|(_, t)| t.expected.is_some()));
+        self.refresh(tracks.iter().any(|(_, t, _)| t.expected.is_some()));
         let time = now();
-        let mut changed = false;
-        for (id, mut track) in tracks {
+        let mut updates = Updates::default();
+        for (id, mut track, game) in tracks {
             let prior_seen = track.seen;
             let alive = track.observe(&self.system, recovering);
+            if !alive && prior_seen.is_none() {
+                let exit = self
+                    .starting
+                    .get_mut(&id)
+                    .and_then(|child| child.try_wait().ok().flatten());
+                if let Some(exit) = exit {
+                    db.connection
+                        .execute("DELETE FROM sessions WHERE id=?1", [id])
+                        .map_err(text_error)?;
+                    self.forget_wait(id);
+                    if self.failures.len() >= 32 {
+                        self.failures.pop_front();
+                    }
+                    self.failures.push_back((id, game, format!(
+                        "Процесс завершился до подтверждения запуска ({exit}). Если используется отдельный лаунчер, укажите EXE самой игры."
+                    )));
+                    updates.changed = true;
+                    continue;
+                }
+            }
             let continuing = alive && (!recovering || prior_seen.is_some());
             if continuing {
                 track.seen = Some(time);
                 let first = prior_seen.is_none();
                 db.connection.execute("UPDATE sessions SET started_at=CASE WHEN ?2 THEN datetime(?3,'unixepoch') ELSE started_at END,seen_at=datetime(?3,'unixepoch'), duration_seconds=MAX(0,?3-unixepoch(started_at)),process_identity=?4 WHERE id=?1",
                     params![id,first,time as i64,serde_json::to_string(&track).map_err(text_error)?]).map_err(text_error)?;
-                changed |= first;
+                if first {
+                    self.forget_wait(id);
+                    updates.changed = true;
+                    updates.started.push(game);
+                }
             } else if recovering
                 || time.saturating_sub(prior_seen.unwrap_or(track.requested))
-                    >= if prior_seen.is_some() { 3 } else { 60 }
+                    >= if prior_seen.is_some() {
+                        3
+                    } else {
+                        track.timeout
+                    }
             {
                 if prior_seen.is_some() {
                     db.connection
@@ -194,15 +291,20 @@ impl Monitor {
                             ],
                         )
                         .map_err(text_error)?;
+                    if !recovering {
+                        let _ = crate::game_launch::capture_awards(db, &game, Some(id));
+                        updates.finished.push(game);
+                    }
                 } else {
                     db.connection
                         .execute("DELETE FROM sessions WHERE id=?1", [id])
                         .map_err(text_error)?;
+                    self.forget_wait(id);
                 }
-                changed = true;
+                updates.changed = true;
             }
         }
-        Ok(changed)
+        Ok(updates)
     }
 }
 
@@ -236,7 +338,7 @@ impl Tracking {
                 })
                 .map(|id| (id.pid, id.born))
                 .collect();
-            if self.root.is_none() && self.seen.is_some_and(|s| now().saturating_sub(s) <= 3) {
+            if self.root.is_none() && now().saturating_sub(self.requested) <= 3 {
                 if let Some(pid) = self.root_pid {
                     parents.entry(pid).or_insert(self.requested);
                 }
@@ -272,6 +374,9 @@ fn spawn_exe(input: &GameInput) -> Result<std::process::Child> {
     } else {
         Path::new(&input.directory)
     };
+    if !directory.is_dir() {
+        return Err(format!("Рабочая папка недоступна: {}", directory.display()));
+    }
     Command::new(&path)
         .args(&input.arguments)
         .current_dir(directory)
@@ -301,8 +406,18 @@ fn open_store(uri: &str) -> Result<()> {
                 SW_SHOWNORMAL,
             )
         };
-        if result.0 as isize <= 32 {
-            return Err("Не удалось открыть игру. Проверьте установку клиента магазина.".into());
+        let code = result.0 as isize;
+        if code <= 32 {
+            let hint = match code {
+                2 | 3 | 31 => {
+                    "Проверьте, установлен ли клиент магазина и привязана ли к нему ссылка."
+                }
+                5 => "Windows отказала в доступе.",
+                _ => "Проверьте установку и состояние клиента магазина.",
+            };
+            return Err(format!(
+                "Windows не открыла ссылку запуска (код {code}). {hint}"
+            ));
         }
         Ok(())
     })

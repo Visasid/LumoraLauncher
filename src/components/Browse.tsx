@@ -12,8 +12,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { appDate, playTime } from "../lib/platform";
-import type { Collection, Game, Library } from "../lib/platform";
+import type { Collection, Game, Library, Session } from "../lib/platform";
 import type { Settings } from "../lib/platform";
+import { gameLaunch } from "../lib/gameLaunch";
 import { artUrl } from "../lib/artwork";
 import type { ArtworkIndex } from "../lib/artwork";
 import { ArtImage } from "./ArtImage";
@@ -40,6 +41,8 @@ interface Props {
   actions: (g: Game, e: MouseEvent) => void;
   achievements?: Overview;
   achievementStats?: ReactNode;
+  recap?: (id: number) => void;
+  inert?: boolean;
 }
 
 export function Browse({
@@ -62,6 +65,8 @@ export function Browse({
   actions,
   achievements,
   achievementStats,
+  recap,
+  inert,
 }: Props) {
   const [collectionId, setCollectionId] = useState("");
   const [source, setSource] = useState("all");
@@ -71,6 +76,10 @@ export function Browse({
   const [achievementFilter, setAchievementFilter] = useState("any");
   const [layout, setLayout] = useState("poster");
   const [scale, setScale] = useState(100);
+  const [older, setOlder] = useState<Session[]>([]);
+  const [historyDone, setHistoryDone] = useState(false);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyError, setHistoryError] = useState("");
   const page = useRef<HTMLElement>(null);
   const collection = section === "collections";
   const selected = library.collections.find((c) => c.id === collectionId);
@@ -179,9 +188,26 @@ export function Browse({
     layout,
   ]);
 
-  if (section === "stats")
+  if (section === "stats") {
+    const known = new Set(library.sessions.map(session => session.id));
+    const history = [...library.sessions, ...older.filter(session => !known.has(session.id))];
+    async function loadOlder() {
+      const last = history.at(-1);
+      if (!last || historyBusy) return;
+      setHistoryBusy(true);
+      setHistoryError("");
+      try {
+        const result = await gameLaunch.history(last.id);
+        setOlder(items => [...items, ...result]);
+        setHistoryDone(result.length < 100);
+      } catch (problem) {
+        setHistoryError(String(problem));
+      } finally {
+        setHistoryBusy(false);
+      }
+    }
     return (
-      <section key="stats" className="page">
+      <section key="stats" className="page" inert={inert}>
         <p className="eyebrow">
           <Clock3 /> Игровая активность
         </p>
@@ -199,9 +225,9 @@ export function Browse({
           ))}
         </div>
         <h2>История запусков</h2>
-        {library.sessions.length ? (
-          <div className="session-list">
-            {library.sessions.map((s) => (
+        {history.length ? (
+          <div className="session-list" data-recaps={Boolean(recap)}>
+            {history.map((s) => (
               <div key={s.id} className="session-row">
                 <strong>
                   {games.find((g) => g.id === s.gameId)?.title ??
@@ -210,14 +236,19 @@ export function Browse({
                 <time>{appDate(s.startedAt)}</time>
                 <span>
                   {s.status === "active"
-                    ? "В процессе"
+                    ? s.seen === false ? "Ожидание процесса" : "В процессе"
                     : s.status === "interrupted"
                       ? "Прервана"
                       : "Завершена"}
                 </span>
                 <b>{playTime(s.seconds)}</b>
+                {recap && s.endedAt && <button className="secondary" onClick={() => recap(s.id)}>Итоги</button>}
               </div>
             ))}
+            {recap && !historyDone && library.sessions.length >= 100 && (
+              <button className="secondary" disabled={historyBusy} onClick={() => void loadOlder()}>Показать более ранние сессии</button>
+            )}
+            {historyError && <p role="alert">{historyError}</p>}
           </div>
         ) : (
           <div className="empty">
@@ -229,9 +260,10 @@ export function Browse({
         {achievementStats}
       </section>
     );
+  }
 
   return (
-    <section className="page" key={section} ref={page}>
+    <section className="page" key={section} ref={page} inert={inert}>
       <p className="eyebrow">
         {collection ? <FolderHeart /> : <LibraryBig />} Личная библиотека
       </p>

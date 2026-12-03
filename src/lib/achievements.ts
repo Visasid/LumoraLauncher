@@ -35,6 +35,7 @@ export interface Award {
   id: number; gameId: string; gameTitle: string; title: string; description: string;
   rarity: number | null; completed: boolean;
 }
+export interface Preview { id: number; title: string; hasIcon: boolean; rarity: number | null; }
 export interface SteamConnection {
   config: { account: string; enabled: boolean }; hasKey: boolean;
   localAccounts: { id: string; name: string }[];
@@ -58,7 +59,7 @@ export interface Statistics {
 export const achievements = {
   overview: () => invoke<Overview>("achievement_overview"),
   detail: (game: string) => invoke<Detail>("achievement_detail", { game }),
-  preview: (game: string) => invoke<{ id: number; title: string; hasIcon: boolean; rarity: number | null }[]>("achievement_preview", { game }),
+  preview: (game: string) => invoke<Preview[]>("achievement_preview", { game }),
   stats: (method: string, period: string) => invoke<Statistics>("achievement_stats", { method, period }),
   preferences: (value: Preferences) => invoke<void>("achievement_preferences", { value }),
   connection: () => invoke<SteamConnection>("achievement_connection"),

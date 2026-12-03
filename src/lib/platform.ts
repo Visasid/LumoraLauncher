@@ -5,6 +5,8 @@ import catalog from "./demo-library.json";
 import { initializeArtwork } from "./artwork";
 import type { ArtworkIndex } from "./artwork";
 import type { GameAppearance } from "./appearance";
+import { launchDefaults } from "./gameLaunch";
+import type { LaunchPreferences } from "./gameLaunch";
 
 export type Game = (typeof catalog)[number];
 export type Startup = "full" | "fast" | "off";
@@ -20,6 +22,7 @@ export interface Settings {
   parallax: number;
   liveBackgrounds: boolean;
   uiScale: number;
+  gameLaunch: LaunchPreferences;
 }
 export interface Snapshot {
   games: Game[];
@@ -51,6 +54,7 @@ export interface Session {
   endedAt: string | null;
   seconds: number;
   status: "active" | "completed" | "interrupted" | "adjusted";
+  seen: boolean;
 }
 export interface Library {
   entries: Record<string, GameInput>;
@@ -75,7 +79,6 @@ export async function changeLibrary(change: Change) {
   await writes;
   return invoke<Snapshot>("change_library", { change });
 }
-export const tryLaunch = (id: string) => invoke<boolean>("launch_game", { id });
 export const pickPath = (kind: "game" | "exe" | "directory") =>
   invoke<string | null>("pick_library_path", { kind });
 export const readGameFile = (path: string) =>
@@ -115,6 +118,7 @@ export const defaults: Settings = {
   parallax: 25,
   liveBackgrounds: true,
   uiScale: 100,
+  gameLaunch: launchDefaults,
 };
 export const desktop = isTauri();
 export const windowHandle = desktop ? getCurrentWindow() : null;
@@ -132,6 +136,7 @@ function preview(): Snapshot {
   const state = demo();
   const saved = JSON.parse(localStorage.getItem(key) || "{}");
   state.settings = { ...defaults, ...saved.settings };
+  state.settings.gameLaunch = { ...launchDefaults, ...saved.settings?.gameLaunch };
   state.selectedId =
     state.games.find((g) => g.id === saved.selectedId)?.id ?? state.selectedId;
   state.games.forEach((game) => {
@@ -148,7 +153,7 @@ export async function loadLibrary(): Promise<Snapshot> {
   ]);
   return {
     ...state,
-    settings: { ...defaults, ...state.settings },
+    settings: { ...defaults, ...state.settings, gameLaunch: { ...launchDefaults, ...state.settings?.gameLaunch } },
     artwork: state.artwork ?? {},
     appearance: state.appearance ?? {},
   };

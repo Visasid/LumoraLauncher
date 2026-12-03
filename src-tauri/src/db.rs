@@ -39,9 +39,11 @@ pub struct Settings {
     #[serde(default = "sound_enabled")]
     pub live_backgrounds: bool,
     pub ui_scale: u16,
+    #[serde(default)]
+    pub game_launch: crate::game_launch::Preferences,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum StartupMode {
     Full,
@@ -79,6 +81,7 @@ impl Default for Settings {
             parallax: default_parallax(),
             live_backgrounds: true,
             ui_scale: 100,
+            game_launch: Default::default(),
         }
     }
 }
@@ -91,7 +94,7 @@ impl Settings {
         if self.parallax > 100 {
             return Err("Интенсивность параллакса должна быть от 0 до 100 %.".into());
         }
-        Ok(())
+        self.game_launch.validate()
     }
 }
 
@@ -106,11 +109,12 @@ pub struct Bootstrap {
     pub appearance: std::collections::BTreeMap<String, crate::appearance::GameAppearance>,
 }
 
-pub(crate) const SCHEMA_VERSION: i64 = 4;
+pub(crate) const SCHEMA_VERSION: i64 = 5;
 pub(crate) const MIGRATION_1: &str = include_str!("../migrations/001_initial.sql");
 pub(crate) const MIGRATION_2: &str = include_str!("../migrations/002_library.sql");
 pub(crate) const MIGRATION_3: &str = include_str!("../migrations/003_artwork.sql");
 pub(crate) const MIGRATION_4: &str = include_str!("../migrations/004_achievements.sql");
+pub(crate) const MIGRATION_5: &str = include_str!("../migrations/005_session_recaps.sql");
 
 pub struct Database {
     pub connection: Connection,
@@ -168,6 +172,13 @@ impl Database {
             let transaction = connection.transaction().map_err(|e| e.to_string())?;
             transaction
                 .execute_batch(MIGRATION_4)
+                .map_err(|e| e.to_string())?;
+            transaction.commit().map_err(|e| e.to_string())?;
+        }
+        if version < 5 {
+            let transaction = connection.transaction().map_err(|e| e.to_string())?;
+            transaction
+                .execute_batch(MIGRATION_5)
                 .map_err(|e| e.to_string())?;
             transaction.commit().map_err(|e| e.to_string())?;
         }

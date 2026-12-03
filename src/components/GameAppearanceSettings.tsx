@@ -7,6 +7,7 @@ import type { GameArtwork } from "../lib/artwork";
 import { artUrl, videoUrl } from "../lib/artwork";
 import type { Game, Settings } from "../lib/platform";
 import { GameBackdrop } from "./GameBackdrop";
+import type { Startup } from "../lib/platform";
 
 const fields = [
   ["parallax", "Параллакс", 0, 100, 25, "%"],
@@ -100,6 +101,16 @@ export function GameAppearanceSettings({ game, media, value, settings, foregroun
           <option value="">Как в общих настройках</option>
           <option value="true">Включён</option>
           <option value="false">Выключен</option>
+        </select>
+      </label>
+      <label className="setting">
+        <span>Анимация запуска этой игры</span>
+        <select value={draft.launchMode ?? ""} onChange={event =>
+          setDraft({ ...draft, launchMode: (event.target.value || null) as Startup | null })}>
+          <option value="">Как в общих настройках</option>
+          <option value="full">Полная</option>
+          <option value="fast">Ускоренная</option>
+          <option value="off">Без анимации</option>
         </select>
       </label>
       <div className="art-actions">

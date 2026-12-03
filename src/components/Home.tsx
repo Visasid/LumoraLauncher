@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import {
   ArrowUpRight,
@@ -36,6 +36,7 @@ export interface HomeProps {
   details: (game: Game) => void;
   playable: boolean;
   playing: boolean;
+  launching?: boolean;
   seconds: number;
   count: number;
   menu: (game: Game, event: MouseEvent) => void;
@@ -43,6 +44,7 @@ export interface HomeProps {
   achievements?: Overview;
   achievementWidget?: ReactNode;
   appearance?: Appearance;
+  launchScene?: "enter" | "prepare" | "reveal";
 }
 export function Home({
   games,
@@ -56,6 +58,7 @@ export function Home({
   details,
   playable,
   playing,
+  launching,
   seconds,
   count,
   menu,
@@ -63,13 +66,41 @@ export function Home({
   achievements,
   achievementWidget,
   appearance,
+  launchScene,
 }: HomeProps) {
   const strip = useRef<HTMLDivElement>(null);
+  const word = useRef<HTMLSpanElement>(null);
   const index = games.findIndex((g) => g.id === game.id);
   const art = artwork[game.id]?.assets;
   const [invalidLogo, setInvalidLogo] = useState("");
   const logo = artUrl(art?.logo?.file);
   const favoriteCount = games.filter((g) => g.favorite).length;
+  useLayoutEffect(() => {
+    const node = word.current;
+    if (!node || !launchScene || launchScene === "reveal") return;
+    const measure = (element: HTMLSpanElement) => {
+      // Read the original layout before applying the transform to the same element.
+      const transform = element.style.transform;
+      element.style.transition = "none";
+      element.style.transform = "none";
+      const box = element.getBoundingClientRect();
+      const inheritedScale = (appearance?.logoSize ?? 100) / 100;
+      const ratio = Math.min(1.38, innerWidth * 0.83 / Math.max(box.width, 1), innerHeight * 0.31 / Math.max(box.height, 1));
+      element.style.setProperty("--launch-x", (innerWidth / 2 - box.left - box.width / 2) / inheritedScale + "px");
+      element.style.setProperty("--launch-y", (innerHeight * 0.45 - box.top - box.height / 2) / inheritedScale + "px");
+      element.style.setProperty("--launch-scale", String(ratio));
+      element.style.transform = transform;
+      element.style.transition = "";
+    };
+    // The inactive transform is the start frame for the flight.
+    const frame = requestAnimationFrame(() => measure(node));
+    const fit = () => measure(node);
+    window.addEventListener("resize", fit);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", fit);
+    };
+  }, [appearance?.logoSize, game.id, invalidLogo, launchScene, logo]);
   useEffect(() => {
     const node = strip.current;
     node?.querySelector('[aria-pressed="true"]')?.scrollIntoView({
@@ -96,7 +127,7 @@ export function Home({
   const step = (offset: number) =>
     select(games[(index + offset + games.length) % games.length].id);
   return (
-    <main className="home">
+    <main className="home" inert={Boolean(launchScene)}>
       <section className="rail" aria-label="Карусель игр">
         <button
           className="rail-arrow"
@@ -170,16 +201,12 @@ export function Home({
         <h1 className={"wordmark " + game.wordmark} style={{
           scale: (appearance?.logoSize ?? 100) / 100,
         }}>
-          {logo && logo !== invalidLogo ? (
-            <img
-              className="game-logo"
-              src={logo}
-              alt={game.title}
-              onError={() => setInvalidLogo(logo)}
-            />
-          ) : (
-            game.title
-          )}
+          <span className="wordmark-content" ref={word}>
+            {logo && logo !== invalidLogo ? (
+              <img className="game-logo" src={logo} alt={game.title}
+                onError={() => setInvalidLogo(logo)} />
+            ) : game.title}
+          </span>
         </h1>
         <div className="ornament" aria-hidden="true">
           <i />◆<i />
@@ -188,11 +215,11 @@ export function Home({
         <div className="hero-actions">
           <button
             className={"primary " + (!playable ? "demo-play" : "")}
-            disabled={!playable || playing}
+            disabled={!playable || playing || launching}
             title={playable ? undefined : "У демо-игры нет исполняемого файла"}
             onClick={() => details(game)}
           >
-            <Play fill="currentColor" /> {playing ? "В игре" : "Играть"}
+            <Play fill="currentColor" /> {playing ? "В игре" : launching ? "Запуск…" : "Играть"}
           </button>
           <button
             className="secondary"

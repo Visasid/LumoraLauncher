@@ -1833,7 +1833,7 @@ dialog::backdrop {
 .art-empty {
   margin: 10px 0 4px;
 }
-.wordmark > .game-logo {
+.wordmark-content > .game-logo {
   width: auto;
   height: auto;
   max-width: min(100%, 6.2em);

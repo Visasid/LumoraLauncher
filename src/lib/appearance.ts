@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import type { Playlist } from "./audio";
 import type { GameArtwork } from "./artwork";
+import type { Startup } from "./platform";
 
 export interface Appearance {
   accent?: string | null;
@@ -13,6 +14,7 @@ export interface Appearance {
   darkness?: number | null;
   logoSize?: number | null;
   centerLogo?: boolean;
+  launchMode?: Startup | null;
 }
 export interface GameAppearance {
   options: Appearance;

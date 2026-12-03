@@ -51,6 +51,9 @@ import { ArtImage } from "./components/ArtImage";
 import { AchievementSettings } from "./components/AchievementSettings";
 import { AchievementPanel } from "./components/AchievementPanel";
 import { AchievementStatistics, AchievementToast, AchievementWidget } from "./components/AchievementWidgets";
+import { LaunchSettings, LaunchView, SessionRecap } from "./components/LaunchView";
+import { gameLaunch, launchMillis } from "./lib/gameLaunch";
+import { useGameLaunch } from "./lib/useGameLaunch";
 import { achievements } from "./lib/achievements";
 import type { Award, Overview } from "./lib/achievements";
 import { artKeyStatus, artUrl, videoUrl } from "./lib/artwork";
@@ -71,7 +74,6 @@ import {
   persist,
   readGameFile,
   transferLibrary,
-  tryLaunch,
   warmArt,
   windowHandle,
   withDeadline,
@@ -126,7 +128,7 @@ export function App() {
     run: () => Promise<void>;
   } | null>(null);
   const [feedback, setFeedback] = useState("");
-  const [launching, setLaunching] = useState<string | null>(null);
+  const [activityRevision, setActivityRevision] = useState(0);
   const [externalLaunch, setExternalLaunch] = useState(false);
   const [artId, setArtId] = useState<string | null>(null);
   const [hasArtKey, setHasArtKey] = useState(false);
@@ -177,12 +179,46 @@ export function App() {
       .filter((s) => s.status === "active")
       .map((s) => s.gameId),
   );
+  const gameRunning = data.library.sessions.some(session =>
+    session.gameId === game.id && session.status === "active" && session.seen !== false);
   const settings = data.settings;
   const reduced = Boolean(systemReduced || settings.reducedMotion);
   const smooth = !reduced && settings.transitions;
-  const coverMotion = reduced ? "off" : settings.coverMotion;
+  const refreshActivity = useCallback(async () => {
+    setActivityRevision(value => value + 1);
+    try {
+      const updated = await loadLibrary();
+      setData((previous) => ({
+        ...previous,
+        library: {
+          ...previous.library,
+          sessions: updated.library.sessions,
+          sessionCount: updated.library.sessionCount,
+          totalSeconds: updated.library.totalSeconds,
+          totals: updated.library.totals,
+        },
+      }));
+    } catch (e) {
+      setError(String(e));
+    }
+  }, []);
+  const lifecycle = useGameLaunch({
+    enabled: canManage, foreground, boot, page, selected: game.id, smooth,
+    obstructed: Boolean(overlay || editor || collectionEditor || confirm || artId || achievementId),
+    preferences: settings.gameLaunch, activityRevision, achievementRevision,
+    refresh: refreshActivity, setExternalLaunch, error: setError,
+  });
+  const launchId = lifecycle.waiting ? lifecycle.operation?.game.id : undefined;
+  const scene = lifecycle.exit?.stage ?? (lifecycle.waiting && lifecycle.mode !== "off" ? "enter" : undefined);
+  const sceneGame = scene === "enter" ? lifecycle.operation?.game : game;
+  const sharedLogo = Boolean(sceneGame?.id === game.id && showHero);
+  const sceneMedia = sceneGame ? data.artwork[sceneGame.id]?.assets : undefined;
+  const recapGame = data.games.find(g => g.id === lifecycle.recap?.gameId);
+  const recapMedia = recapGame ? data.artwork[recapGame.id]?.assets : undefined;
+  const sceneMode = lifecycle.exit?.mode ?? lifecycle.mode;
+  const coverMotion = reduced || scene ? "off" : settings.coverMotion;
   const audioGame = showHero ? game.id : null;
-  const runningGame = Boolean(launching || active.size || externalLaunch);
+  const runningGame = Boolean(lifecycle.waiting || lifecycle.phase === "returning" || lifecycle.exit || active.size || externalLaunch);
   const loadAudio = useCallback(() => {
     void audio.config().then(value => {
       if (value?.settings && value?.playlist) setSound(value);
@@ -337,7 +373,12 @@ export function App() {
         setData(state);
         const initial =
           state.games.find((g) => g.id === state.selectedId) ?? state.games[0];
+        const recovering = desktop && state.settings.gameLaunch.showRecaps &&
+          await withDeadline(gameLaunch.pending(), 900).then(ids => ids?.length > 0).catch(() => false);
+        if (!active) return;
+        if (recovering) endBoot();
         if (
+          !recovering &&
           !sessionStorage.getItem("lumora.boot") &&
           state.settings.startupSound
         )
@@ -376,24 +417,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, []);
-  const refreshActivity = useCallback(async () => {
-    try {
-      const updated = await loadLibrary();
-      setData((previous) => ({
-        ...previous,
-        library: {
-          ...previous.library,
-          sessions: updated.library.sessions,
-          sessionCount: updated.library.sessionCount,
-          totalSeconds: updated.library.totalSeconds,
-          totals: updated.library.totals,
-        },
-      }));
-    } catch (e) {
-      setError(String(e));
-    }
-  }, []);
+  }, [endBoot]);
   useEffect(() => {
     if (!canManage) return;
     const stop = onLibraryChange(() => void refreshActivity());
@@ -439,23 +463,11 @@ export function App() {
       setOverlay("details");
       return;
     }
-    if (launching || active.has(g.id)) return;
-    setLaunching(g.id);
-    try {
-      const tracked = await tryLaunch(g.id);
-      if (!tracked) setExternalLaunch(true);
-      setOverlay(null);
-      setFeedback(
-        tracked
-          ? "Игра запущена. Идёт поиск игрового процесса."
-          : "Ссылка отправлена магазину. Для учёта времени укажите EXE игры.",
-      );
-      await refreshActivity();
-    } catch (e) {
-      setError("Не удалось запустить игру. " + String(e));
-    } finally {
-      setLaunching(null);
-    }
+    if (lifecycle.waiting || active.has(g.id)) return;
+    setOverlay(null);
+    setMenu(null);
+    setFeedback("");
+    await lifecycle.begin(g, data.appearance[g.id]?.options.launchMode);
   }
   async function pickGame() {
     const path = await pickPath("game");
@@ -523,6 +535,12 @@ export function App() {
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (lifecycle.waiting && e.key === "Escape") {
+        e.preventDefault();
+        void lifecycle.cancel();
+        return;
+      }
+      if (scene) return;
       if (editor || collectionEditor || confirm || artId || achievementId) return;
       if (boot) {
         if (ready && ["Escape", "Enter", " "].includes(e.key)) {
@@ -591,23 +609,31 @@ export function App() {
         {
           "--accent": accent,
           "--scale": settings.uiScale / 100,
+          "--launch-time": launchMillis[sceneMode] + "ms",
         } as CSSProperties
       }
+      data-launch-scene={scene}
+      data-launch-shared={sharedLogo}
+      data-launch-mode={sceneMode}
+      data-launch-zoom={settings.gameLaunch.zoom}
+      data-launch-dim={settings.gameLaunch.dim}
+      data-launch-vignette={settings.gameLaunch.vignette}
     >
       <GameBackdrop
-        hero={hero}
-        fallback={game.hero}
+        hero={scene && sceneGame ? artUrl(sceneMedia?.hero?.file) ?? sceneGame.hero : hero}
+        fallback={scene && sceneGame ? sceneGame.hero : game.hero}
         animation={artUrl(media?.hero?.animation)}
         video={videoUrl(appearance?.video)}
-        active={showHero}
+        active={showHero || Boolean(scene)}
         smooth={smooth}
         foreground={foreground}
-        live={!artId && !reduced && (options.liveBackground ?? settings.liveBackgrounds)}
-        parallax={artId || reduced ? 0 : options.parallax ?? settings.parallax}
+        live={!scene && !lifecycle.waiting && !active.has(game.id) && !artId && !reduced && (options.liveBackground ?? settings.liveBackgrounds)}
+        parallax={scene || lifecycle.waiting || artId || reduced ? 0 : options.parallax ?? settings.parallax}
         options={options}
       />
       <div className="scrim" />
-      <header className="top" data-tauri-drag-region>
+      <div className="launch-shade" aria-hidden="true" />
+      <header className="top" data-tauri-drag-region inert={Boolean(scene)}>
         <button
           className="brand"
           aria-label="Lumora — главная"
@@ -694,7 +720,9 @@ export function App() {
             panorama={() => setOverlay("art")}
             details={(target) => void launch(target)}
             playable={Boolean(data.library.entries[game.id] && canManage)}
-            playing={active.has(game.id) || launching === game.id}
+            playing={gameRunning}
+            launching={launchId === game.id || (!gameRunning && active.has(game.id))}
+            launchScene={scene && sharedLogo ? scene : undefined}
             seconds={data.library.totals[game.id]?.seconds ?? 0}
             count={data.library.totals[game.id]?.count ?? 0}
             favorites={() => navigate("collections")}
@@ -722,6 +750,14 @@ export function App() {
             if (settings.startupSound) playStartup();
           }}
         >
+          <LaunchSettings value={settings.gameLaunch} change={gameLaunch => changeSettings({ ...settings, gameLaunch })}
+            preview={cue => {
+              if (!canManage) return;
+              const launch = cue === "gameLaunch";
+              const level = launch ? settings.gameLaunch.launchVolume : settings.gameLaunch.returnVolume;
+              const timeline = launch ? launchMillis[settings.gameLaunch.mode] || launchMillis.fast : undefined;
+              void audio.cue(cue, level, timeline).catch(() => {});
+            }} />
           {canManage && achievementOverview && (
             <AchievementSettings preferences={achievementOverview.preferences} />
           )}
@@ -785,6 +821,8 @@ export function App() {
           actions={context}
           favorite={favorite}
           library={data.library}
+          recap={canManage ? lifecycle.showRecap : undefined}
+          inert={Boolean(scene)}
           smooth={smooth}
           manage={canManage}
           add={() => setEditor({ game: blankGame })}
@@ -963,7 +1001,7 @@ export function App() {
                 {data.library.entries[game.id] ? (
                   <button
                     className="primary"
-                    disabled={active.has(game.id) || launching === game.id}
+                    disabled={active.has(game.id) || launchId === game.id}
                     onClick={() => void launch(game)}
                   >
                     <Play /> Играть
@@ -1086,6 +1124,25 @@ export function App() {
             <X />
           </button>
         </div>
+      )}
+      {lifecycle.operation && (
+        <LaunchView status={lifecycle.operation.status} game={lifecycle.operation.game}
+          logo={artUrl(data.artwork[lifecycle.operation.game.id]?.assets.logo?.file)}
+          mode={lifecycle.mode} centeredLogo={sharedLogo} indicator={settings.gameLaunch.indicator}
+          cancel={() => void lifecycle.cancel()} close={lifecycle.clearStatus}
+          retry={() => { if (lifecycle.operation) void launch(lifecycle.operation.game); }}
+          edit={() => {
+            const id = lifecycle.operation?.game.id;
+            if (id && data.library.entries[id]) setEditor({ id, game: data.library.entries[id] });
+            lifecycle.clearStatus();
+          }} />
+      )}
+      {lifecycle.recap && recapGame && !scene && !boot && (
+        <SessionRecap key={lifecycle.recap.id} recap={lifecycle.recap} title={recapGame.title}
+          cover={artUrl((recapMedia?.wide ?? recapMedia?.grid)?.thumbnail)} fallback={recapGame.cover}
+          accent={data.appearance[recapGame.id]?.options.accent ?? (recapGame.id === game.id ? derivedAccent : null) ?? recapGame.accent}
+          smooth={smooth} automatic={lifecycle.autoRecap} achievementPreferences={shownAchievements?.preferences}
+          close={lifecycle.dismissRecap} openAchievements={() => openAchievements(recapGame.id)} />
       )}
       {error && (
         <div className="notice" role="alert">

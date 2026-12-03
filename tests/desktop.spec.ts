@@ -34,7 +34,7 @@ test("quality presets update only visual settings and persist across reload", as
   await expect(page.getByLabel("Живые фоны игр")).not.toBeChecked();
   await expect(page.getByLabel("Стеклянные панели")).not.toBeChecked();
   await expect(page.locator(".top")).toHaveCSS("backdrop-filter", "none");
-  await expect(page.getByLabel("Звук запуска")).toBeChecked();
+  await expect(page.getByLabel("Звук заставки Lumora", { exact: true })).toBeChecked();
   await expect(page.getByRole("slider", { name: "Интенсивность параллакса" })).toHaveValue("0");
   await page.reload();
   await page.getByRole("button", { name: "Настройки", exact: true }).click();

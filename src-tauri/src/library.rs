@@ -60,6 +60,7 @@ pub struct Session {
     pub ended_at: Option<String>,
     pub seconds: i64,
     pub status: String,
+    pub seen: bool,
 }
 
 #[derive(Serialize)]
@@ -235,6 +236,30 @@ pub(crate) fn from_path(path: &Path) -> Result<GameInput> {
 }
 
 impl Database {
+    pub fn sessions_before(&self, before: Option<i64>) -> Result<Vec<Session>> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT id,game_id,started_at,ended_at,duration_seconds,status,seen_at IS NOT NULL
+            FROM sessions WHERE id < ?1 ORDER BY id DESC LIMIT 100",
+            )
+            .map_err(text_error)?;
+        let rows = statement
+            .query_map([before.unwrap_or(i64::MAX)], |r| {
+                Ok(Session {
+                    id: r.get(0)?,
+                    game_id: r.get(1)?,
+                    started_at: r.get(2)?,
+                    ended_at: r.get(3)?,
+                    seconds: r.get(4)?,
+                    status: r.get(5)?,
+                    seen: r.get(6)?,
+                })
+            })
+            .map_err(text_error)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(text_error)
+    }
+
     pub fn library(&self) -> Result<Library> {
         let mut statement = self.connection.prepare("SELECT id,title,description,presentation,launch_kind,launch_target,launch_arguments,working_directory,tracking_path FROM games WHERE launch_target IS NOT NULL").map_err(text_error)?;
         let mut rows = statement.query([]).map_err(text_error)?;
@@ -289,21 +314,7 @@ impl Database {
                 .collect::<rusqlite::Result<Vec<_>>>()
                 .map_err(text_error)?;
         }
-        let mut statement = self.connection.prepare("SELECT id,game_id,started_at,ended_at,duration_seconds,status FROM sessions ORDER BY id DESC LIMIT 100").map_err(text_error)?;
-        let sessions = statement
-            .query_map([], |r| {
-                Ok(Session {
-                    id: r.get(0)?,
-                    game_id: r.get(1)?,
-                    started_at: r.get(2)?,
-                    ended_at: r.get(3)?,
-                    seconds: r.get(4)?,
-                    status: r.get(5)?,
-                })
-            })
-            .map_err(text_error)?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(text_error)?;
+        let sessions = self.sessions_before(None)?;
         let mut statement = self.connection.prepare("SELECT game_id, sum(duration_seconds),count(*), max(started_at) FROM sessions GROUP BY game_id").map_err(text_error)?;
         let totals: BTreeMap<String, GameTotals> = statement
             .query_map([], |r| {

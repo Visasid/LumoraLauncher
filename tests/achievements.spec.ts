@@ -51,7 +51,7 @@ test.beforeEach(async ({ page }) => {
           if (command === "audio_status") return { track: null, playing: false, error: null };
           if (command === "audio_scene") { musicPaused = Boolean(args?.running); return; }
           if (command === "test_music_paused") return musicPaused;
-          if (command === "launch_game") return false;
+          if (command === "begin_game_launch") return { phase: "handedOff" };
           if (command === "audio_pick") return {
             tracks: [{ file: "a".repeat(32) + ".wav", title: "Тестовая композиция", start: 0 }],
             failures: [],

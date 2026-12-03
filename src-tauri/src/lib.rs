@@ -10,6 +10,7 @@ mod audio;
 mod audio_engine;
 mod credentials;
 mod db;
+mod game_launch;
 mod library;
 mod library_commands;
 mod loudness;
@@ -138,13 +139,41 @@ pub fn run() {
             ));
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
-                let changed = (|| {
+                let updates = (|| {
                     let database = state.database.lock().ok()?;
                     let db = database.as_ref()?;
-                    state.monitor.lock().ok()?.poll(db, false).ok()
+                    state.monitor.lock().ok()?.poll_updates(db, false).ok()
                 })();
-                if changed == Some(true) {
-                    let _ = app_handle.emit("library-changed", ());
+                if let Some(updates) = updates {
+                    if !updates.started.is_empty() {
+                        state.audio.handoff();
+                    }
+                    if updates.changed {
+                        let _ = app_handle.emit("library-changed", ());
+                    }
+                    if !updates.finished.is_empty() {
+                        let state = state.clone();
+                        let window_app = app_handle.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = game_launch::reopen_after_game(state, window_app).await;
+                        });
+                    }
+                    for game in updates.started {
+                        achievement_commands::queue(
+                            state.clone(),
+                            app_handle.clone(),
+                            game,
+                            achievement_commands::Trigger::Started,
+                        );
+                    }
+                    for game in updates.finished {
+                        achievement_commands::queue(
+                            state.clone(),
+                            app_handle.clone(),
+                            game,
+                            achievement_commands::Trigger::Finished,
+                        );
+                    }
                 }
             });
             Ok(())
@@ -166,6 +195,13 @@ pub fn run() {
             audio::audio_status,
             library_commands::change_library,
             library_commands::launch_game,
+            game_launch::begin_game_launch,
+            game_launch::game_launch_status,
+            game_launch::cancel_game_wait,
+            game_launch::session_recap,
+            game_launch::pending_recaps,
+            game_launch::dismiss_recap,
+            game_launch::session_history,
             library_commands::read_game_file,
             library_commands::pick_library_path,
             library_commands::transfer_library,

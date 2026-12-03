@@ -189,30 +189,24 @@ fn restore_copy(db: &Database, path: &std::path::Path) -> Result<Bootstrap> {
     let version: i64 = staged
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(text_error)?;
-    if matches!(version, 2 | 3) {
+    if (2..crate::db::SCHEMA_VERSION).contains(&version) {
         let expected = rusqlite::Connection::open_in_memory().map_err(text_error)?;
-        expected
-            .execute_batch(crate::db::MIGRATION_1)
-            .map_err(text_error)?;
-        expected
-            .execute_batch(crate::db::MIGRATION_2)
-            .map_err(text_error)?;
-        if version == 3 {
-            expected
-                .execute_batch(crate::db::MIGRATION_3)
-                .map_err(text_error)?;
+        let migrations = [
+            crate::db::MIGRATION_1,
+            crate::db::MIGRATION_2,
+            crate::db::MIGRATION_3,
+            crate::db::MIGRATION_4,
+            crate::db::MIGRATION_5,
+        ];
+        for migration in &migrations[..version as usize] {
+            expected.execute_batch(migration).map_err(text_error)?;
         }
         if schema(&staged)? != schema(&expected)? {
             return Err("Формат копии библиотеки не поддерживается.".into());
         }
-        if version == 2 {
-            staged
-                .execute_batch(crate::db::MIGRATION_3)
-                .map_err(text_error)?;
+        for migration in &migrations[version as usize..] {
+            staged.execute_batch(migration).map_err(text_error)?;
         }
-        staged
-            .execute_batch(crate::db::MIGRATION_4)
-            .map_err(text_error)?;
     }
     let candidate = Database { connection: staged };
     if !(2..=crate::db::SCHEMA_VERSION).contains(&version)
@@ -235,7 +229,7 @@ fn restore_copy(db: &Database, path: &std::path::Path) -> Result<Bootstrap> {
     if valid != "ok" || orphan {
         return Err("Копия библиотеки повреждена.".into());
     }
-    candidate.connection.execute_batch("DELETE FROM sessions WHERE status='active' AND seen_at IS NULL; UPDATE sessions SET status='interrupted',ended_at=seen_at WHERE status='active';").map_err(text_error)?;
+    candidate.connection.execute_batch("PRAGMA foreign_keys=ON; DELETE FROM sessions WHERE status='active' AND seen_at IS NULL; UPDATE sessions SET status='interrupted',ended_at=seen_at WHERE status='active';").map_err(text_error)?;
     let snapshot = candidate.bootstrap()?;
     // Restore with SQLite's atomic backup operation while the application holds its DB lock.
     let main = db.connection.path().ok_or("База библиотеки недоступна.")?;
