@@ -205,6 +205,7 @@ pub fn run() {
             soundtrack_catalog::soundtrack_health,
             soundtrack_catalog::soundtrack_cancel,
             soundtrack_catalog::soundtrack_open,
+            soundtrack_catalog::soundtrack_saved_album,
             soundtrack_library::soundtrack_import,
             soundtrack_library::music_library,
             soundtrack_library::music_provider_settings,

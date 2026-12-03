@@ -40,6 +40,7 @@ export interface HomeProps {
   coverMotion: Settings["coverMotion"];
   game: Game;
   widgets: boolean;
+  gamepad?: boolean;
   smooth: boolean;
   select: (id: string) => void;
   panorama: () => void;
@@ -53,6 +54,7 @@ export interface HomeProps {
   favorites: () => void;
   achievements?: Overview;
   achievementWidget?: ReactNode;
+  gamepadAchievements?: () => void;
   appearance?: Appearance;
   launchScene?: "enter" | "prepare" | "reveal";
 }
@@ -62,6 +64,7 @@ export function Home({
   coverMotion,
   game,
   widgets,
+  gamepad,
   smooth,
   select,
   panorama,
@@ -75,6 +78,7 @@ export function Home({
   favorites,
   achievements,
   achievementWidget,
+  gamepadAchievements,
   appearance,
   launchScene,
 }: HomeProps) {
@@ -138,7 +142,7 @@ export function Home({
     select(games[(index + offset + games.length) % games.length].id);
   return (
     <main className="home" inert={Boolean(launchScene)}>
-      <section className="rail" aria-label="Карусель игр">
+      <section className="rail" data-pad-region="rail" aria-label="Карусель игр">
         <button
           className="rail-arrow"
           aria-label="Предыдущая игра"
@@ -154,9 +158,12 @@ export function Home({
               <button
                 key={g.id}
                 className="tile"
+                data-pad-game={g.id}
+                data-pad-id={"rail-" + g.id}
                 data-completed={achievements?.preferences.frames && complete(achievements.summaries[g.id])}
                 aria-pressed={g.id === game.id}
                 onClick={() => select(g.id)}
+                onFocus={gamepad ? () => select(g.id) : undefined}
                 onDoubleClick={() => details(g)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -205,7 +212,7 @@ export function Home({
           <ChevronRight />
         </button>
       </section>
-      <section className="hero-copy" key={game.id} data-center-logo={appearance?.centerLogo}>
+      <section className="hero-copy" key={game.id} data-pad-region="hero" data-center-logo={appearance?.centerLogo}>
         <div className="genre">
           <span /> {game.genre}
         </div>
@@ -226,6 +233,7 @@ export function Home({
         <div className="hero-actions">
           <button
             className={"primary " + (!playable ? "demo-play" : "")}
+            data-pad-id="hero-play"
             disabled={!playable || playing || launching}
             title={playable ? undefined : "У демо-игры нет исполняемого файла"}
             onClick={() => details(game)}
@@ -234,6 +242,7 @@ export function Home({
           </button>
           <button
             className="secondary"
+            data-pad-id="hero-panorama"
             onClick={panorama}
             aria-label="Открыть панораму"
           >
@@ -241,11 +250,15 @@ export function Home({
           </button>
           <button
             className="secondary more"
+            data-pad-id="hero-actions"
             aria-label="Действия с игрой"
             onClick={(e) => menu(game, e)}
           >
             <Ellipsis />
           </button>
+          {gamepad && gamepadAchievements && <button className="secondary" data-pad-id="hero-achievements" onClick={gamepadAchievements}>
+            Достижения
+          </button>}
         </div>
         <div className="meta">
           <span>
@@ -317,7 +330,7 @@ export function Home({
           </button>
         </div>
       )}
-      <div className="dots" aria-label="Быстрый выбор игры">
+      <div className="dots" data-pad-skip={gamepad ? "" : undefined} aria-label="Быстрый выбор игры">
         {games.map((g) => (
           <button
             key={g.id}

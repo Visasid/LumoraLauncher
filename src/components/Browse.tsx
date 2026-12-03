@@ -607,6 +607,8 @@ function GameGrid({
             >
               <button
                 className="poster"
+                data-pad-game={g.id}
+                data-pad-id={"library-" + g.id}
                 data-completed={finished}
                 onClick={() => open(g)}
                 onContextMenu={(e) => actions(g, e)}

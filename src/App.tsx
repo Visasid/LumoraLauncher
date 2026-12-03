@@ -16,6 +16,7 @@ import {
   Eye,
   EyeOff,
   FolderHeart,
+  Gamepad2,
   Heart,
   House,
   Images,
@@ -36,6 +37,10 @@ import {
 } from "lucide-react";
 import { Boot } from "./components/Boot";
 import { Home, HomeSlots } from "./components/Home";
+import { GamepadEditor, GamepadHints, keyboardCommands } from "./components/GamepadUI";
+import type { PadEdit } from "./components/GamepadUI";
+import { canType, focusPad, movePad, padScope, setControlValue, usePadFocus, usePadInput } from "./lib/gamepad";
+import type { PadCommand } from "./lib/gamepad";
 import { GameBackdrop } from "./components/GameBackdrop";
 import { GameAppearanceSettings } from "./components/GameAppearanceSettings";
 import { paletteKey, usePalette } from "./lib/appearance";
@@ -112,6 +117,11 @@ export function App() {
   const [error, setError] = useState("");
   const [offline, setOffline] = useState(false);
   const [page, setPage] = useState<Page>("home");
+  const [tv, setTv] = useState(false);
+  const [padEdit, setPadEdit] = useState<PadEdit>();
+  const modeButton = useRef<HTMLButtonElement>(null);
+  const modeChanging = useRef(false);
+  const previousFullscreen = useRef(false);
   const [query, setQuery] = useState("");
   const [onlyFav, setOnlyFav] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>(null);
@@ -216,7 +226,7 @@ export function App() {
   }, []);
   const lifecycle = useGameLaunch({
     enabled: canManage, foreground, boot, page, selected: game.id, smooth,
-    obstructed: Boolean(overlay || editor || collectionEditor || confirm || artId || achievementId),
+    obstructed: Boolean(overlay || editor || collectionEditor || confirm || artId || achievementId || padEdit),
     preferences: settings.gameLaunch, activityRevision, achievementRevision,
     refresh: refreshActivity, setExternalLaunch, error: setError,
   });
@@ -544,21 +554,127 @@ export function App() {
     setOnlyFav(false);
     setMenu(null);
   }
-  function context(g: Game, e: MouseEvent) {
-    e.preventDefault();
+  function openContext(g: Game, x: number, y: number) {
     select(g.id, false);
     if (canManage && foreground) void audio.cue("menu").catch(() => {});
     setMenu({
       id: g.id,
-      x: Math.max(6, Math.min(e.clientX, innerWidth - 248)),
+      x: Math.max(6, Math.min(x, innerWidth - 248)),
       y: Math.max(
         6,
-        Math.min(e.clientY, innerHeight - (canManage ? 380 : 150)),
+        Math.min(y, innerHeight - (canManage ? 380 : 150)),
       ),
     });
   }
+  function context(g: Game, e: MouseEvent) {
+    e.preventDefault();
+    openContext(g, e.clientX, e.clientY);
+  }
+
+  async function toggleGamepad() {
+    if (modeChanging.current) return;
+    modeChanging.current = true;
+    try {
+      if (!tv) {
+        previousFullscreen.current = Boolean(windowHandle ? await windowHandle.isFullscreen() : document.fullscreenElement);
+        if (!previousFullscreen.current) {
+          if (windowHandle) await windowHandle.setFullscreen(true);
+          else await document.documentElement.requestFullscreen().catch(() => {});
+        }
+        setTv(true);
+      } else {
+        if (windowHandle && !previousFullscreen.current) await windowHandle.setFullscreen(false);
+        else if (!windowHandle && !previousFullscreen.current && document.fullscreenElement) await document.exitFullscreen();
+        setTv(false);
+        setPadEdit(undefined);
+        requestAnimationFrame(() => modeButton.current?.focus({ preventScroll: true }));
+      }
+    } catch (problem) {
+      setError(String(problem));
+    } finally {
+      modeChanging.current = false;
+    }
+  }
+
+  function padCommand(command: PadCommand) {
+    if (!ready) return;
+    if (boot) {
+      if (command === "accept" || command === "back") setSkip(true);
+      return;
+    }
+    const host = root.current;
+    if (!host) return;
+    const scope = padScope(host);
+    if (command === "mode" && scope === host && !holdLaunch) {
+      void toggleGamepad();
+      return;
+    }
+    if (!tv) return;
+    if (lifecycle.waiting && command === "back") {
+      void lifecycle.cancel();
+      return;
+    }
+    if (holdLaunch && !lifecycle.waiting) return;
+    const target = document.activeElement;
+    if (command === "up" || command === "down" || command === "left" || command === "right") {
+      movePad(host, command, smooth);
+      return;
+    }
+    if (command === "back") {
+      if (scope instanceof HTMLDialogElement) {
+        if (typeof scope.requestClose === "function") scope.requestClose();
+        else if (scope.dispatchEvent(new Event("cancel", { cancelable: true }))) scope.close();
+      } else if (menu) setMenu(null);
+      else if (lifecycle.recap) lifecycle.dismissRecap();
+      else if (scope.matches(".launch-notice")) lifecycle.clearStatus();
+      else if (query) setQuery("");
+      else if (page !== "home") navigate("home");
+      else void toggleGamepad();
+      return;
+    }
+    if (command === "accept") {
+      if (!(target instanceof HTMLElement) || !scope.contains(target) || target.matches(":disabled")) return;
+      if (target.matches("[data-pad-keyboard-draft]")) scope.querySelector<HTMLElement>("[data-pad-accept]")?.click();
+      else if (target instanceof HTMLSelectElement || (canType(target) && !target.readOnly)) setPadEdit(target);
+      else if (target.matches(".tile[data-pad-game]") && page === "home") {
+        const chosen = data.games.find(g => g.id === target.dataset.padGame);
+        if (chosen) void launch(chosen);
+      } else target.click();
+      return;
+    }
+    if (scope !== host) return;
+    if (command === "search") {
+      if (page !== "library") navigate("library");
+      const input = search.current;
+      if (input) requestAnimationFrame(() => { focusPad(input); setPadEdit(input); });
+    } else if (command === "actions") {
+      const id = target instanceof HTMLElement ? target.dataset.padGame : undefined;
+      const subject = id ? data.games.find(g => g.id === id) : page === "home" && homeGames.length ? game : undefined;
+      if (subject) openContext(subject, innerWidth / 2, innerHeight / 2);
+    } else if (command === "previous" || command === "next") {
+      const offset = command === "previous" ? -1 : 1;
+      navigate(pages[(pages.findIndex(([id]) => id === page) + pages.length + offset) % pages.length][0]);
+    }
+  }
+
+  const padStyle = usePadInput(foreground, padCommand);
+  const padScopeOpen = usePadFocus(root, tv && !boot, page);
+
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (e.key === "F10" && ready && !e.repeat) {
+        e.preventDefault();
+        padCommand("mode");
+        return;
+      }
+      if (tv) {
+        const command = keyboardCommands[e.key];
+        if (!command) return;
+        if (e.target instanceof HTMLElement && e.target.hasAttribute("data-pad-keyboard-draft") && command !== "back") return;
+        e.preventDefault();
+        if (!e.repeat || command === "left" || command === "right" || command === "up" || command === "down") padCommand(command);
+        return;
+      }
       if (lifecycle.waiting && e.key === "Escape") {
         e.preventDefault();
         void lifecycle.cancel();
@@ -628,6 +744,7 @@ export function App() {
       ref={root}
       className={
         "app " +
+        (tv ? "gamepad-mode " : "") +
         (settings.glass ? "glass " : "") +
         (smooth ? "animated" : "still")
       }
@@ -640,6 +757,7 @@ export function App() {
         } as CSSProperties
       }
       data-launch-scene={scene}
+      data-pad-screen={page}
       data-launch-shared={sharedLogo}
       data-launch-mode={sceneMode}
       data-launch-zoom={settings.gameLaunch.zoom}
@@ -660,12 +778,12 @@ export function App() {
         smooth={smooth}
         foreground={foreground}
         live={!scene && !lifecycle.waiting && !active.has(game.id) && !artId && !reduced && (options.liveBackground ?? settings.liveBackgrounds)}
-        parallax={scene || lifecycle.waiting || artId || reduced ? 0 : options.parallax ?? settings.parallax}
+        parallax={tv || scene || lifecycle.waiting || artId || reduced ? 0 : options.parallax ?? settings.parallax}
         options={options}
       />
       <div className="scrim" />
       <div className="launch-shade" aria-hidden="true" />
-      <header className="top" data-tauri-drag-region inert={Boolean(scene)}>
+      <header className="top" data-tauri-drag-region data-pad-region="nav" inert={Boolean(scene)}>
         <button
           className="brand"
           aria-label="Lumora — главная"
@@ -680,6 +798,7 @@ export function App() {
           {pages.map(([id, label, Icon]) => (
             <button
               key={id}
+              data-pad-id={"section-" + id}
               className={id === page ? "active" : ""}
               aria-current={id === page ? "page" : undefined}
               onClick={() => navigate(id)}
@@ -695,6 +814,7 @@ export function App() {
             <Search />
             <input
               ref={search}
+              data-pad-id="search-games"
               aria-label="Поиск игр"
               placeholder="Поиск игр"
               value={query}
@@ -706,15 +826,20 @@ export function App() {
             />
             <kbd>Ctrl F</kbd>
           </label>
-          <button
+          {!tv && <button
             className="icon"
             aria-label="Полный экран"
             onClick={() => void full()}
           >
             <Maximize2 />
+          </button>}
+          <button ref={modeButton} className="icon pad-mode-toggle" data-pad-id="mode"
+            aria-label={tv ? "Выйти из режима геймпада" : "Режим геймпада"}
+            title={tv ? "Рабочий стол · F10" : "Режим геймпада · F10"} onClick={() => void toggleGamepad()}>
+            <Gamepad2 />
           </button>
         </div>
-        {desktop && (
+        {desktop && !tv && (
           <div className="window-controls">
             <button
               aria-label="Свернуть"
@@ -745,7 +870,8 @@ export function App() {
             coverMotion={coverMotion}
             appearance={options}
             game={game}
-            widgets={settings.showWidgets}
+            widgets={settings.showWidgets && !tv}
+            gamepad={tv}
             smooth={smooth}
             select={select}
             menu={context}
@@ -763,6 +889,7 @@ export function App() {
               (!shownAchievements.preferences.hideEmpty || gameAchievements?.total)
               ? <AchievementWidget key={game.id} gameId={game.id} revision={achievementRevision} showRarity={shownAchievements.preferences.rarity}
                 summary={gameAchievements} open={() => openAchievements(game.id)} /> : undefined}
+            gamepadAchievements={shownAchievements ? () => openAchievements(game.id) : undefined}
           />
         ) : (
           <main className="home">
@@ -1180,6 +1307,13 @@ export function App() {
           </button>
         </div>
       )}
+      {tv && !boot && (!scene || lifecycle.waiting) && <GamepadHints style={padStyle} scoped={padScopeOpen}
+        gameActions={page === "home" && homeGames.length > 0 || page === "library" || page === "collections"}
+        waiting={lifecycle.waiting} exit={() => void toggleGamepad()} />}
+      {tv && padEdit && <GamepadEditor target={padEdit} close={() => setPadEdit(undefined)} commit={value => {
+        setControlValue(padEdit, value);
+        setPadEdit(undefined);
+      }} />}
       {boot && (
         <>
           <Boot

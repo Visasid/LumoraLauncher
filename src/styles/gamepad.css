@@ -1,0 +1,138 @@
+.pad-mode-toggle svg { width: 1.12em; height: 1.12em; }
+.gamepad-mode {
+  --pad: clamp(24px, 4.2vw, 100px);
+  --tv-top: clamp(62px, 9vh, 102px);
+  --tv-bottom: clamp(58px, 8.5vh, 96px);
+  font-size: calc(clamp(15px, 1.12vw, 25px) * var(--scale));
+}
+.gamepad-mode .top { height: var(--tv-top); gap: clamp(9px, 1.3vw, 26px); padding-inline: var(--pad); }
+.gamepad-mode .top nav { border-left: 0; padding-left: 0; gap: clamp(3px, .7vw, 15px); }
+.gamepad-mode .top nav button { font-size: .97em; border-radius: 22px; }
+.gamepad-mode .top .toolbar kbd { display: none; }
+.gamepad-mode .top .search { min-width: 105px; }
+.gamepad-mode :is(.home, .page) { height: calc(100% - var(--tv-top) - var(--tv-bottom)); }
+.gamepad-mode .home { scrollbar-width: thin; }
+.gamepad-mode .home .hero-copy {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  order: -1;
+  width: min(70%, 45em);
+  margin-block: 0;
+  padding-block: clamp(14px, 2.8vh, 40px);
+}
+.gamepad-mode .home .wordmark {
+  font-size: clamp(54px, min(7.5vw, 11vh), 170px);
+  line-height: 1;
+  overflow-wrap: anywhere;
+}
+.gamepad-mode .home .wordmark:not(:has(.game-logo)) { max-width: 100%; }
+.gamepad-mode .home .game-logo { max-height: clamp(78px, 19vh, 240px); }
+.gamepad-mode .home .hero-desc { margin-block: .85em; max-width: 33em; }
+.gamepad-mode .home .hero-actions { gap: .8em; flex-wrap: wrap; }
+.gamepad-mode .home .hero-actions button { border-radius: 22px; min-height: 2.9em; }
+.gamepad-mode .home .hero-actions .primary { padding-inline: clamp(23px, 4vw, 80px); }
+.gamepad-mode .home .meta { margin-top: .9em; }
+.gamepad-mode .home .rail { padding: 0 max(0px, calc(var(--pad) - 14px)); }
+.gamepad-mode .home .rail-arrow { display: none; }
+.gamepad-mode .home .strip {
+  --slot-edge: 14px;
+  --slot-gap: clamp(10px, 1vw, 24px);
+  padding-block: 11px 15px;
+}
+.gamepad-mode .home :is(.tile, .tile-slot) {
+  flex-basis: clamp(145px, calc((100% - 6 * var(--slot-gap)) / 7), 400px);
+  height: clamp(95px, 16vh, 240px);
+  border-radius: clamp(11px, 1vw, 22px);
+}
+.gamepad-mode .home .tile b { font-size: .94em; }
+.gamepad-mode .home .dots { margin: 0 0 3px; padding: 0; }
+.gamepad-mode .home .dots button { pointer-events: none; }
+.gamepad-mode :is(.top, .home, .page, dialog, .action-menu, .session-recap, .launch-view, .notice) :focus {
+  outline: 3px solid color-mix(in srgb, var(--accent, #c4b5fd) 55%, white);
+  outline-offset: 3px;
+  z-index: 2;
+}
+.gamepad-mode .home .tile:focus {
+  outline-color: #fdf8ff;
+  box-shadow: 0 0 13px color-mix(in srgb, var(--accent) 70%, #776afa);
+}
+.gamepad-mode .page { scroll-padding-block: 12px; }
+.gamepad-mode select:focus, .gamepad-mode dialog input:focus { outline-offset: 2px; }
+.gamepad-mode dialog .dialog-close:focus { z-index: 4; }
+.gamepad-mode .action-menu {
+  left: auto !important;
+  right: var(--pad);
+  top: auto !important;
+  bottom: calc(var(--tv-bottom) + 10px);
+  width: min(24em, 90vw);
+  max-height: calc(100dvh - var(--tv-top) - var(--tv-bottom));
+  overflow: auto;
+  padding: 10px;
+}
+.gamepad-mode .action-menu button { min-height: 2.6em; }
+.gamepad-mode .session-recap { width: min(35em, calc(100vw - 2 * var(--pad))); bottom: calc(var(--tv-bottom) + 12px); }
+.gamepad-mode .soundtrack-browser { width: min(1180px, 94vw); height: min(800px, 84dvh); }
+.gamepad-mode .soundtrack-content { scroll-padding: 6px; }
+.gamepad-mode .soundtrack-tracks > li { min-height: 2.8em; }
+.gamepad-mode .soundtrack-player { scroll-margin: 8px; }
+.pad-hints {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 5;
+  min-height: var(--tv-bottom);
+  padding: 6px var(--pad);
+  background: linear-gradient(#0d1022ab, #0b0b19f5);
+  border-top: 1px solid #e8deff1e;
+  color: #f0ecff;
+  font-size: .84em;
+}
+.pad-hints > div { display: flex; align-items: center; flex-wrap: wrap; gap: clamp(7px, 1.4vw, 22px); }
+.pad-hints span, .pad-hints button { display: inline-flex; align-items: center; gap: 8px; }
+.pad-hints button { padding: 3px 0; }
+.pad-hints button:hover { color: var(--accent); }
+.pad-hints button svg { display: none; }
+.pad-hints kbd {
+  font: 700 .81em/1 "Segoe UI", sans-serif;
+  min-width: 1.8em;
+  padding: .32em .4em;
+  text-align: center;
+  color: #211937;
+  background: linear-gradient(145deg, #f5efff, #b9b1d4);
+  border-radius: 7px;
+}
+.pad-hints .pad-device { color: #beb8cc; font-size: .87em; }
+.pad-hints .pad-accept-play, .gamepad-mode:has(.tile:focus) .pad-accept-select { display: none; }
+.gamepad-mode:has(.tile:focus) .pad-accept-play { display: inline-flex; }
+.pad-keyboard {
+  width: min(850px, 92vw);
+  max-height: 86dvh;
+}
+.pad-draft { width: 100%; }
+.pad-keys, .pad-options { display: grid; gap: 8px; margin-top: 12px; }
+.pad-options { padding: 5px; }
+.pad-options button { justify-content: space-between; }
+.pad-key-row { display: flex; justify-content: center; gap: clamp(4px, .7vw, 10px); }
+.pad-key-row .secondary { padding-inline: .38em; flex: 1 1 2.5em; }
+.pad-key-actions { margin-top: 5px; flex-wrap: wrap; }
+.pad-key-actions .secondary, .pad-key-actions .primary { flex: 0 0 auto; padding-inline: .7em; }
+.pad-key-actions .pad-space { flex: 1 1 4em; }
+.animated .pad-keyboard[open], .animated .pad-picker[open] { animation: soundtrack-in 180ms ease-out; }
+.animated.gamepad-mode .home :is(.tile, .tile-slot) { transition: border-color 150ms, box-shadow 150ms; }
+.animated.gamepad-mode .home .hero-copy { animation: pad-hero-in 190ms ease-out; }
+@keyframes pad-hero-in { from { opacity: .55; } to { opacity: 1; } }
+@media (max-width: 1120px) {
+  .gamepad-mode .top nav button { padding-inline: .55em; }
+  .gamepad-mode .top nav { gap: 3px; }
+  .pad-device { display: none !important; }
+}
+@media (max-height: 720px) {
+  .gamepad-mode .home .genre { display: none; }
+  .gamepad-mode .home .hero-copy { padding-block: 10px; }
+  .gamepad-mode .home .hero-desc { font-size: 1em; margin-block: .55em; }
+}

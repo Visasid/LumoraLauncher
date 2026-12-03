@@ -39,6 +39,7 @@ export const music = {
   health: (ticket: string) => invoke<void>("soundtrack_health", { ticket }),
   cancel: (ticket: string) => invoke<void>("soundtrack_cancel", { ticket }),
   open: (url: string) => invoke<void>("soundtrack_open", { url }),
+  savedAlbum: (url: string) => invoke<AlbumPage | null>("soundtrack_saved_album", { url }),
   import: (origin: { url: string; title: string; album: string }) =>
     invoke<{ tracks: Track[]; failures: string[] }>("soundtrack_import", { origin }),
   library: () => invoke<MusicLibrary>("music_library"),

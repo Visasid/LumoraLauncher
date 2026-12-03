@@ -7,14 +7,16 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
 
 const HOST: &str = "downloads.khinsider.com";
 const BASE: &str = "https://downloads.khinsider.com/";
 const LIMIT: usize = 1_500_000;
 const BLOCKED: &str =
-    "KHInsider ограничил автоматический доступ. Откройте страницу в обычном браузере.";
+    "KHInsider показал проверку Cloudflare. Откройте поиск в обычном браузере.";
+const DENIED: &str = "KHInsider отклонил доступ к каталогу. Откройте поиск в обычном браузере.";
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,12 +52,63 @@ pub struct AlbumPage {
 type Pending = Option<(String, oneshot::Sender<()>)>;
 type Cache = HashMap<Url, (Instant, Arc<str>)>;
 
+#[derive(Clone, Copy)]
+enum Restriction {
+    Challenge,
+    Denied,
+    RateLimit,
+}
+
+impl Restriction {
+    fn message(self, wait: Duration) -> String {
+        match self {
+            Self::Challenge => BLOCKED.into(),
+            Self::Denied => DENIED.into(),
+            Self::RateLimit => format!(
+                "KHInsider ограничил частоту запросов. Повторите через {} с или откройте сайт.",
+                wait.as_secs() + u64::from(wait.subsec_nanos() != 0)
+            ),
+        }
+    }
+
+    fn status(status: StatusCode, challenged: bool) -> Option<Self> {
+        match (status, challenged) {
+            (_, true) => Some(Self::Challenge),
+            (StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED, false) => Some(Self::Denied),
+            (StatusCode::TOO_MANY_REQUESTS, false) => Some(Self::RateLimit),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct RequestWindow {
+    next: Option<Instant>,
+    restricted: Option<(Instant, Restriction)>,
+}
+
+impl RequestWindow {
+    fn remaining(&self, now: Instant) -> Result<Duration> {
+        if let Some((until, reason)) = self.restricted {
+            if until > now {
+                return Err(reason.message(until - now));
+            }
+        }
+        Ok(self.next.map_or(Duration::ZERO, |next| next.saturating_duration_since(now)))
+    }
+
+    fn restrict(&mut self, reason: Restriction, wait: Duration) -> String {
+        self.restricted = Some((Instant::now() + wait, reason));
+        reason.message(wait)
+    }
+}
+
 #[derive(Clone)]
 pub struct Catalog {
     http: Client,
     pending: Arc<Mutex<Pending>>,
     cache: Arc<Mutex<Cache>>,
-    next: Arc<AsyncMutex<Option<Instant>>>,
+    requests: Arc<AsyncMutex<RequestWindow>>,
 }
 
 impl Catalog {
@@ -71,7 +124,7 @@ impl Catalog {
             http,
             pending: Default::default(),
             cache: Default::default(),
-            next: Default::default(),
+            requests: Default::default(),
         })
     }
 
@@ -105,18 +158,12 @@ impl Catalog {
                 return Ok(value.clone());
             }
         }
-        let mut next = self.next.lock().await;
-        if let Some(time) = *next {
-            let remaining = time.saturating_duration_since(Instant::now());
-            if remaining > Duration::from_secs(2) {
-                return Err(format!(
-                    "KHInsider временно ограничил запросы. Повторите через {} с или откройте сайт.",
-                    remaining.as_secs() + 1
-                ));
-            }
+        let mut requests = self.requests.lock().await;
+        let remaining = requests.remaining(Instant::now())?;
+        if !remaining.is_zero() {
             tokio::time::sleep(remaining).await;
         }
-        *next = Some(Instant::now() + Duration::from_secs(2));
+        requests.next = Some(Instant::now() + Duration::from_secs(2));
         let mut response = self
             .http
             .get(url.clone())
@@ -131,24 +178,17 @@ impl Catalog {
                 }
             })?;
         let status = response.status();
-        if response.headers().get("cf-mitigated").is_some()
-            || matches!(status, StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED)
-        {
-            *next = Some(Instant::now() + Duration::from_secs(300));
-            return Err(BLOCKED.into());
-        }
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            let seconds = response
-                .headers()
-                .get("Retry-After")
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.parse::<u64>().ok())
-                .unwrap_or(60)
-                .clamp(5, 3600);
-            *next = Some(Instant::now() + Duration::from_secs(seconds));
-            return Err(format!(
-                "KHInsider ограничил частоту запросов. Повторите через {seconds} с."
-            ));
+        let challenged = response.headers().get("cf-mitigated")
+            .is_some_and(|value| value == "challenge");
+        if let Some(reason) = Restriction::status(status, challenged) {
+            let seconds = match reason {
+                Restriction::RateLimit => response.headers().get("Retry-After")
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(60).clamp(5, 3600),
+                _ => 300,
+            };
+            return Err(requests.restrict(reason, Duration::from_secs(seconds)));
         }
         if status == StatusCode::NOT_FOUND {
             return Err("Эта страница больше недоступна на KHInsider.".into());
@@ -168,8 +208,7 @@ impl Catalog {
         let value: Arc<str> = String::from_utf8_lossy(&bytes).into_owned().into();
         if value.contains("Enable JavaScript and cookies to continue") || value.contains("cf-chl-")
         {
-            *next = Some(Instant::now() + Duration::from_secs(300));
-            return Err(BLOCKED.into());
+            return Err(requests.restrict(Restriction::Challenge, Duration::from_secs(300)));
         }
         let mut cache = self.cache.lock().map_err(text_error)?;
         if cache.len() >= 8 && !cache.contains_key(&url) {
@@ -569,9 +608,53 @@ pub fn soundtrack_open(url: String) -> Result<()> {
     crate::process::open_browser(url.as_str())
 }
 
+#[tauri::command]
+pub async fn soundtrack_saved_album(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    url: String,
+) -> Result<Option<AlbumPage>> {
+    enabled(state.inner()).await?;
+    let mut url = provider_url(url.trim())
+        .filter(|url| album_parts(url.path()).is_some_and(|(_, track)| track.is_none()))
+        .ok_or("Нужна ссылка на страницу альбома KHInsider.")?;
+    url.set_query(None);
+    url.set_fragment(None);
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::Read;
+        let Some(file) = app.dialog().file().add_filter("HTML", &["html", "htm"]).blocking_pick_file() else {
+            return Ok(None);
+        };
+        let path = file.into_path().map_err(text_error)?;
+        let mut content = Vec::new();
+        std::fs::File::open(path).map_err(text_error)?
+            .take((LIMIT + 1) as u64).read_to_end(&mut content).map_err(text_error)?;
+        if content.len() > LIMIT {
+            return Err("Сохранённая страница превышает допустимый размер.".into());
+        }
+        album_html(&String::from_utf8_lossy(&content), url).map(Some)
+    }).await.map_err(text_error)?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn soundtrack_requests_distinguish_provider_challenge_and_rate_limit() {
+        let now = Instant::now();
+        let mut window = RequestWindow { next: Some(now + Duration::from_secs(2)), restricted: None };
+        assert_eq!(window.remaining(now).unwrap(), Duration::from_secs(2));
+        let reason = Restriction::status(StatusCode::FORBIDDEN, true).unwrap();
+        let error = window.restrict(reason, Duration::from_secs(300));
+        assert_eq!(window.remaining(now).unwrap_err(), error);
+        assert!(error.contains("Cloudflare"));
+        assert!(window.remaining(now + Duration::from_secs(301)).is_ok());
+        let reason = Restriction::status(StatusCode::TOO_MANY_REQUESTS, false).unwrap();
+        window.restrict(reason, Duration::from_secs(60));
+        let error = window.remaining(Instant::now()).unwrap_err();
+        assert!(error.contains("частоту запросов") && !error.contains("Cloudflare"));
+    }
 
     #[test]
     fn soundtrack_catalog_reads_metadata_and_keeps_only_provider_pages() {

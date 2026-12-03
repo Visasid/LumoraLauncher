@@ -41,6 +41,8 @@ export function SoundtrackBrowser({ provider: initialProvider, gameId, gameTitle
   const [albums, setAlbums] = useState<Album[]>([]);
   const [page, setPage] = useState<AlbumPage>();
   const [trackQuery, setTrackQuery] = useState("");
+  const [albumLink, setAlbumLink] = useState("");
+  const [savedAlbumOpen, setSavedAlbumOpen] = useState(false);
   const [localQuery, setLocalQuery] = useState("");
   const [localSort, setLocalSort] = useState("latest");
   const [limit, setLimit] = useState(80);
@@ -149,8 +151,26 @@ export function SoundtrackBrowser({ provider: initialProvider, gameId, gameTitle
     setError("");
     setErrorAction(undefined);
     setPage(undefined);
+    setSavedAlbumOpen(false);
     setLimit(80);
     setProvider(next);
+  }
+
+  async function openSavedAlbum() {
+    cancel();
+    setWorking(true);
+    setError("");
+    setErrorAction(undefined);
+    try {
+      const result = await music.savedAlbum(albumLink);
+      if (result) {
+        setPage(result);
+        setTrackQuery("");
+        setLimit(80);
+        setSavedAlbumOpen(false);
+      }
+    } catch (problem) { setError(String(problem)); }
+    finally { setWorking(false); }
   }
 
   const originals = new Map<string, MusicFile>();
@@ -298,6 +318,16 @@ export function SoundtrackBrowser({ provider: initialProvider, gameId, gameTitle
       <button className="secondary" onClick={cancel}>Отменить запрос</button></div>}
     {error && <div className="soundtrack-message" role="alert"><span>{error}</span>
       {errorAction && <button className="secondary" onClick={errorAction}>Повторить</button>}</div>}
+    {provider === "khinsider" && prefs?.khinsider && !page && <>
+      <button className="secondary soundtrack-saved-toggle" aria-expanded={savedAlbumOpen}
+        onClick={() => setSavedAlbumOpen(value => !value)}><FolderOpen /> Открыть сохранённую страницу альбома</button>
+      {savedAlbumOpen && <form className="soundtrack-saved" onSubmit={event => { event.preventDefault(); void openSavedAlbum(); }}>
+        <p className="settings-hint">Сохраните открытый альбом в браузере через Ctrl+S, вставьте его ссылку и выберите HTML-файл.</p>
+        <input aria-label="Ссылка на альбом KHInsider" type="url" maxLength={1000} value={albumLink}
+          placeholder="https://downloads.khinsider.com/game-soundtracks/album/…" onChange={event => setAlbumLink(event.target.value)} />
+        <button className="secondary" disabled={!albumLink.trim() || working}>Выбрать HTML</button>
+      </form>}
+    </>}
     {notice && <p className="art-status" role="status">{notice}</p>}
     <div className="soundtrack-content">
       {provider === "local" ? <>
@@ -390,7 +420,7 @@ export function SoundtrackBrowser({ provider: initialProvider, gameId, gameTitle
           onClick={() => { setRepeat(!repeat); send({ type: "repeat", enabled: !repeat }); }}><Repeat2 /></button>
       </div>
       <span>{timeLabel(activePosition)}</span>
-      <input aria-label="Позиция предпрослушивания" type="range" min="0" max={activePreview?.durationMs ?? 1} step="100"
+      <input aria-label="Позиция предпрослушивания" data-pad-step="5000" type="range" min="0" max={activePreview?.durationMs ?? 1} step="100"
         value={activePosition} disabled={!activePreview?.seekable || activePreview.phase === "finished"}
         onChange={event => {
           const value = event.currentTarget.valueAsNumber;
@@ -400,7 +430,7 @@ export function SoundtrackBrowser({ provider: initialProvider, gameId, gameTitle
         onKeyUp={event => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) commitSeek(event.currentTarget.valueAsNumber); }}
         onBlur={event => { if (seek !== undefined) commitSeek(event.currentTarget.valueAsNumber); }} />
       <span>{timeLabel(activePreview?.durationMs)}</span>
-      <input aria-label="Громкость предпрослушивания" type="range" min="0" max="100" value={volume}
+      <input aria-label="Громкость предпрослушивания" data-pad-step="5" type="range" min="0" max="100" value={volume}
         onChange={event => { const level = event.currentTarget.valueAsNumber; setVolume(level); send({ type: "volume", level }); }} />
       <button className="secondary" disabled={!activePreview?.seekable} onClick={startHere}>Начинать отсюда</button>
     </section>}

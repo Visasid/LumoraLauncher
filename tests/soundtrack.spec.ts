@@ -44,10 +44,11 @@ test("the soundtrack browser combines albums, previews an imported track and sav
           if (command === "audio_status") return { playing: true, track: null, error: null, preview };
           if (command === "music_provider_settings") return { khinsider: true, previewVolume: 55 };
           if (command === "soundtrack_find") {
-            if (failSearch) throw new Error("KHInsider ограничил автоматический доступ. Откройте страницу в обычном браузере.");
+            if (failSearch) throw new Error("KHInsider показал проверку Cloudflare. Откройте поиск в обычном браузере.");
             return albums;
           }
           if (command === "soundtrack_album") return pages.find(value => value.album.id === args.id);
+          if (command === "soundtrack_saved_album") return pages[0];
           if (command === "music_library") return { files, games: { game: "Звёздный маршрут" }, bytes: 12800000, folder: "fixture" };
           if (command === "music_preview") {
             if (args.action?.type === "play") preview = {
@@ -78,7 +79,9 @@ test("the soundtrack browser combines albums, previews an imported track and sav
   await dialog.getByRole("button", { name: /Далёкие звёзды/ }).click();
   await dialog.getByRole("checkbox", { name: "Выбрать Дальний сигнал" }).check();
   await expect(dialog.getByText(/Выбрано · 2/)).toBeVisible();
-  await dialog.screenshot({ path: "docs/screenshots/soundtrack-catalog.jpg", quality: 90 });
+  if (process.env.LUMORA_CAPTURE === "soundtrack") {
+    await dialog.screenshot({ path: "docs/screenshots/soundtrack-catalog.jpg", quality: 90 });
+  }
 
   await dialog.getByRole("combobox", { name: "Музыкальный провайдер" }).selectOption("local");
   await dialog.getByRole("button", { name: "Прослушать Первый свет" }).click();
@@ -91,7 +94,9 @@ test("the soundtrack browser combines albums, previews an imported track and sav
   await expect(dialog.getByText("0:12", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Начинать отсюда" }).click();
   await expect(dialog.getByText(/Выбрано · 2/)).toBeVisible();
-  await dialog.screenshot({ path: "docs/screenshots/soundtrack-library.jpg", quality: 90 });
+  if (process.env.LUMORA_CAPTURE === "soundtrack") {
+    await dialog.screenshot({ path: "docs/screenshots/soundtrack-library.jpg", quality: 90 });
+  }
   await dialog.getByRole("button", { name: "Добавить выбранные" }).click();
   await expect(dialog.getByText("Композиции добавлены в плейлист.")).toBeVisible();
   const saved = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("test_saved"));
@@ -108,6 +113,11 @@ test("the soundtrack browser combines albums, previews an imported track and sav
   await page.getByRole("button", { name: "Найти в KHInsider" }).click();
   await dialog.getByRole("textbox", { name: "Поиск саундтреков" }).fill("Долина");
   await dialog.getByRole("button", { name: "Найти", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toHaveText(/ограничил автоматический доступ/);
+  await expect(dialog.getByRole("alert")).toHaveText(/проверку Cloudflare/);
   await expect(dialog.getByRole("button", { name: "Открыть на KHInsider" })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Открыть сохранённую страницу альбома" }).click();
+  await dialog.getByRole("textbox", { name: "Ссылка на альбом KHInsider" }).fill(
+    "https://downloads.khinsider.com/game-soundtracks/album/dusk");
+  await dialog.getByRole("button", { name: "Выбрать HTML" }).click();
+  await expect(dialog.getByRole("heading", { name: "Долина в сумерках" })).toBeVisible();
 });

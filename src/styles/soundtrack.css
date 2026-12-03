@@ -29,6 +29,10 @@
 .soundtrack-browser .soundtrack-toolbar form { margin-top: 0; }
 .soundtrack-toolbar form, .soundtrack-toolbar input { flex: 1 1 auto; min-width: 8ch; }
 .soundtrack-toolbar select, .soundtrack-destination select { min-width: 0; max-width: 100%; }
+.soundtrack-saved-toggle { align-self: flex-start; }
+.soundtrack-browser .soundtrack-saved { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.soundtrack-saved input { flex: 1; min-width: 14ch; }
+.soundtrack-saved p { flex-basis: 100%; margin: 0; }
 .soundtrack-browser .secondary, .soundtrack-browser .primary { white-space: nowrap; }
 .soundtrack-message {
   flex-wrap: wrap;
