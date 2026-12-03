@@ -11,6 +11,7 @@ mod audio_engine;
 mod credentials;
 mod db;
 mod game_launch;
+mod glass;
 mod library;
 mod library_commands;
 mod loudness;

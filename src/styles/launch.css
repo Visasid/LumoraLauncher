@@ -125,7 +125,6 @@
   background: linear-gradient(145deg, color-mix(in srgb, var(--widget-accent) 18%, #171829), #121422 78%);
   box-shadow: 0 16px 40px #0606117a;
 }
-.glass .session-recap { background: var(--glass-surface); backdrop-filter: blur(15px) saturate(1.2); }
 .session-recap[data-completed="true"] { border-color: #edca7e85; }
 .session-recap header, .recap-game { display: flex; gap: 10px; align-items: center; }
 .session-recap header img { width: 22px; }

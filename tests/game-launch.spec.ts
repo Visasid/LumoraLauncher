@@ -109,7 +109,12 @@ test("the original title flies to the center then returns after process exit", a
   const settled = (await title.boundingBox())!;
   expect(settled.x).toBeGreaterThan(initial.x + 50);
   await page.evaluate(() => window.launchFixture.change("running"));
-  await expect(page.getByRole("button", { name: "В игре" })).toBeDisabled();
+  await expect(page.locator(".hero-actions .primary")).toHaveText("В игре");
+  await expect(page.locator(".app")).toHaveAttribute("data-launch-scene", "enter");
+  await expect(page.locator(".launch-status")).toHaveCount(0);
+  await expect(page.locator(".top")).toHaveCSS("opacity", "0");
+  const held = (await title.boundingBox())!;
+  expect(Math.abs(held.x + held.width / 2 - 720)).toBeLessThan(6);
   await page.evaluate(() => window.launchFixture.change("returning"));
   await expect(page.locator('.app[data-launch-scene="reveal"]')).toBeVisible();
   const recap = page.getByRole("complementary", { name: "Итоги игровой сессии" });
@@ -144,6 +149,7 @@ test("reduced motion retains cancellation and recoverable failure", async ({ pag
 });
 
 test("return leaves the open tab and restores results when the user refocuses Lumora", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await play(page).click();
   await expect(page.getByText("Ожидаем игровой процесс")).toBeVisible();

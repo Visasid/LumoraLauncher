@@ -1625,50 +1625,6 @@ dialog::backdrop {
 .appearance-preview[data-centered="true"] .appearance-preview-title::after,
 .appearance-preview[data-centered="true"] .appearance-preview-title img { margin-inline: auto; }
 
-.glass,
-.ach-toast[data-glass="true"] {
-  --glass-edge: #e5d9ff47;
-  --glass-shine: inset 0 1px 0 #fcf4ff30, inset 0 -1px 0 #10091c73;
-  --glass-surface:
-    radial-gradient(ellipse at 5% 0%, color-mix(in srgb, var(--widget-accent, var(--accent)) 23%, transparent), transparent 69%),
-    linear-gradient(151deg, #292c47b8, #141625d6);
-  --glass-overlay: linear-gradient(146deg, #37354ce8, #181a2ae8 70%);
-}
-.glass .top {
-  --top-tint: color-mix(in srgb, var(--accent) 29%, transparent);
-  background:
-    radial-gradient(ellipse at 28% -55%, var(--top-tint), transparent 68%),
-    linear-gradient(180deg, #2a2c4396 0%, #131625a8 72%, #101320b8);
-  border-bottom-color: color-mix(in srgb, var(--accent) 36%, transparent);
-  box-shadow: var(--glass-shine), 0 7px 22px #0708123b;
-  backdrop-filter: blur(12px) saturate(1.2);
-}
-.glass :is(.widget:not(.art-widget), .settings-panel, .stat, .ach-overview, .ach-binding, .ach-inspect) {
-  background: var(--glass-surface);
-  border-color: var(--glass-edge);
-  box-shadow: var(--glass-shine);
-}
-.glass .widget:not(.art-widget) {
-  backdrop-filter: blur(11px) saturate(1.16);
-}
-.glass .art-widget {
-  border-color: var(--glass-edge);
-}
-.glass .art-widget::after {
-  box-shadow: var(--glass-shine);
-  border-radius: inherit;
-}
-.glass :is(.action-menu, .notice, dialog:not(.panorama)[open]),
-.ach-toast[data-glass="true"] {
-  background: var(--glass-overlay);
-  border-color: var(--glass-edge);
-  box-shadow: var(--glass-shine), 0 16px 44px #06061285;
-  backdrop-filter: blur(15px) saturate(1.2);
-}
-.glass .ach-overview[data-completed="true"] { border-color: #edca7e70; }
-.ach-toast[data-glass="true"] {
-  border-color: color-mix(in srgb, var(--ach-rarity, #c7b8ee) 64%, #333049);
-}
 .app:not(.glass) :is(.top, .widget:not(.art-widget), .settings-panel, .stat) {
   background-color: #171929;
 }

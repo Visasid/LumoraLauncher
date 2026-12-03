@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUpRight, Medal, Trophy } from "lucide-react";
 import { achievements, complete, displayDate, methodLabels, percent, rarityLabels, rarityRank } from "../lib/achievements";
@@ -117,8 +118,8 @@ export function playAchievementCue(rank: number, volume: number, completed: bool
     : rank === 3 ? "epicAchievement" : rank === 2 ? "rareAchievement" : "achievement";
   if (!document.hidden) void audio.cue(cue, volume).catch(() => {});
 }
-export function AchievementToast({ awards, preferences, glass, dismiss }: {
-  awards: Award[]; preferences: Preferences; glass: boolean; dismiss: () => void;
+export function AchievementToast({ awards, preferences, glass, glassStyle, foreground, dismiss }: {
+  awards: Award[]; preferences: Preferences; glass: boolean; glassStyle: CSSProperties; foreground: boolean; dismiss: () => void;
 }) {
   const rank = Math.max(...awards.map(award => rarityRank(award.rarity)));
   const award = awards.find(value => value.completed) ?? awards[0];
@@ -128,7 +129,8 @@ export function AchievementToast({ awards, preferences, glass, dismiss }: {
     return () => clearTimeout(timeout);
   }, [award.completed, awards, dismiss, preferences.sound, preferences.toastSeconds, preferences.volume, rank]);
   const target = document.querySelector("dialog[open]:modal") ?? document.body;
-  return createPortal(<div role="status" className="ach-toast" data-position={preferences.toastPosition} data-glass={glass}
+  return createPortal(<div role="status" className={"ach-toast" + (glass ? " glass" : "")}
+    data-position={preferences.toastPosition} data-glass={glass} data-glass-active={foreground} style={glassStyle}
     data-rarity={preferences.rarity ? rank : -1} data-effects={preferences.rareEffects} data-completed={award.completed}>
     <AchievementIcon id={award.id} />
     <div><small>{award.completed ? "Игра завершена на 100%" : "Новое достижение"}{awards.length > 1 && " · ещё " + (awards.length - 1)}</small>

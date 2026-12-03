@@ -7,6 +7,8 @@ import type { ArtworkIndex } from "./artwork";
 import type { GameAppearance } from "./appearance";
 import { launchDefaults } from "./gameLaunch";
 import type { LaunchPreferences } from "./gameLaunch";
+import { defaultGlass } from "./glass";
+import type { GlassPreferences } from "./glass";
 
 export type Game = (typeof catalog)[number];
 export type Startup = "full" | "fast" | "off";
@@ -16,6 +18,7 @@ export interface Settings {
   transitions: boolean;
   adaptiveColors: boolean;
   glass: boolean;
+  glassMaterials: GlassPreferences;
   showWidgets: boolean;
   startupSound: boolean;
   coverMotion: "off" | "selected" | "visible";
@@ -112,6 +115,7 @@ export const defaults: Settings = {
   transitions: true,
   adaptiveColors: true,
   glass: true,
+  glassMaterials: defaultGlass,
   showWidgets: true,
   startupSound: true,
   coverMotion: "selected",
@@ -137,6 +141,7 @@ function preview(): Snapshot {
   const saved = JSON.parse(localStorage.getItem(key) || "{}");
   state.settings = { ...defaults, ...saved.settings };
   state.settings.gameLaunch = { ...launchDefaults, ...saved.settings?.gameLaunch };
+  state.settings.glassMaterials = { ...defaultGlass, ...saved.settings?.glassMaterials };
   state.selectedId =
     state.games.find((g) => g.id === saved.selectedId)?.id ?? state.selectedId;
   state.games.forEach((game) => {
@@ -153,7 +158,8 @@ export async function loadLibrary(): Promise<Snapshot> {
   ]);
   return {
     ...state,
-    settings: { ...defaults, ...state.settings, gameLaunch: { ...launchDefaults, ...state.settings?.gameLaunch } },
+    settings: { ...defaults, ...state.settings, gameLaunch: { ...launchDefaults, ...state.settings?.gameLaunch },
+      glassMaterials: { ...defaultGlass, ...state.settings?.glassMaterials } },
     artwork: state.artwork ?? {},
     appearance: state.appearance ?? {},
   };

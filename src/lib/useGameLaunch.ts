@@ -136,10 +136,11 @@ export function useGameLaunch({
   }, []);
 
   useEffect(() => {
-    if (!enabled || boot || !focused || !foreground || waiting || recapTarget || exit) return;
+    if (!enabled || boot || !focused || !foreground || waiting || phase === "running" || exit) return;
     const finished = phase === "returning" ? sessionId : undefined;
     const id = finished ?? pending.find(id => !acknowledged.current.has(id));
     if (id === undefined) return;
+    if (recapTarget && finished === undefined) return;
     if (finished !== undefined && operation) {
       current.current = undefined;
       setOperation(undefined);

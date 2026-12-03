@@ -1,0 +1,195 @@
+@property --glass-top-shade {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --glass-body-shade {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+.app.glass.animated { transition: --accent 340ms ease, --glass-top-shade 320ms ease, --glass-body-shade 320ms ease; }
+.glass, .glass-preview, .glass .session-recap {
+  --glass-tint: color-mix(in srgb, var(--widget-accent, var(--accent)) var(--glass-tint-strength), #c4b5fd);
+  --glass-rim-color: color-mix(in srgb, var(--glass-tint) 48%, #f2f1ff);
+  --glass-rim-shadow: inset 0 1px 0 rgb(248 244 255 / var(--glass-rim)),
+    inset 1px 0 0 rgb(235 234 255 / calc(var(--glass-rim) * 0.45)),
+    inset -1px 0 0 rgb(219 219 246 / calc(var(--glass-rim) * 0.2)),
+    inset 0 calc(-1 * var(--glass-depth)) calc(1px + var(--glass-depth)) #08081c44;
+}
+.glass .scrim {
+  background:
+    linear-gradient(0deg, #0c0d18 1%, #0c0d18bc 12%, transparent 43%),
+    linear-gradient(90deg, #090a13d4, #0a0c178c 29%, transparent 67%),
+    linear-gradient(180deg, #0a0d195e 0%, #0a0d1a44 8%, transparent 29%);
+}
+.glass :where(.top, .search, .secondary, .icon, .segmented, .switch, [data-material="clear"]) {
+  --surface-alpha: var(--glass-clear-alpha);
+  --surface-blur: var(--glass-clear-blur);
+  --surface-tint: transparent;
+  --surface-reflection: calc(var(--glass-reflection) * 0.55);
+  --surface-shade: var(--glass-body-shade);
+}
+.glass :where(.widget:not(.art-widget), .settings-panel, .stat, .ach-overview, .ach-binding, .ach-inspect,
+  .action-menu, .notice, dialog:not(.panorama)[open], .session-recap, [data-material="frosted"]) {
+  --surface-alpha: var(--glass-frost-alpha);
+  --surface-blur: var(--glass-frost-blur);
+  --surface-tint: color-mix(in srgb, var(--glass-tint) 12%, transparent);
+  --surface-reflection: calc(var(--glass-reflection) * 0.45);
+  --surface-shade: var(--glass-body-shade);
+}
+.glass :is(.hero-actions .primary, .hero-actions .more, .rail-arrow, [data-material="liquid"]),
+.glass.ach-toast {
+  --surface-alpha: var(--glass-liquid-alpha);
+  --surface-blur: var(--glass-liquid-blur);
+  --surface-tint: color-mix(in srgb, var(--glass-tint) 16%, transparent);
+  --surface-reflection: var(--glass-reflection);
+  --surface-shade: var(--glass-body-shade);
+}
+.glass :is(.top nav .active, .switch:checked, [data-material="tinted"]) {
+  --surface-alpha: var(--glass-clear-alpha);
+  --surface-blur: var(--glass-clear-blur);
+  --surface-tint: color-mix(in srgb, var(--glass-tint) 35%, transparent);
+  --surface-reflection: var(--glass-reflection);
+  --surface-shade: var(--glass-body-shade);
+}
+.glass[data-glass-style="frosted"] :is(.top, .hero-actions > button, .rail-arrow) {
+  --surface-alpha: var(--glass-frost-alpha);
+  --surface-blur: var(--glass-frost-blur);
+}
+.glass[data-glass-style="clear"] :is(.widget:not(.art-widget), .stat, .hero-actions > button, .rail-arrow) {
+  --surface-alpha: max(0.34, var(--glass-clear-alpha));
+  --surface-blur: var(--glass-clear-blur);
+}
+.glass[data-glass-style="liquid"] :is(.top, .hero-actions > button, .rail-arrow, .widget:not(.art-widget)) {
+  --surface-alpha: var(--glass-liquid-alpha);
+  --surface-blur: var(--glass-liquid-blur);
+  --surface-reflection: var(--glass-reflection);
+}
+.glass :is(.top, .search, .secondary, .icon, .segmented, .switch, .top nav .active, .hero-actions .primary,
+  .rail-arrow, .widget:not(.art-widget), .settings-panel, .stat, .ach-overview, .ach-binding, .ach-inspect,
+  .action-menu, .notice, dialog:not(.panorama)[open], .session-recap, .glass-sample),
+.glass.ach-toast {
+  --material-coat: color-mix(in srgb, #111425, var(--glass-rim-color) 18%);
+  background:
+    radial-gradient(ellipse at var(--glass-pointer-x, 32%) var(--glass-pointer-y, -30%),
+      rgb(248 243 255 / var(--surface-reflection)) 0%, transparent 65%),
+    linear-gradient(162deg, rgb(246 241 255 / calc(var(--glass-specular) * 0.38)), transparent 39%, #080c2040),
+    linear-gradient(var(--surface-tint), var(--surface-tint)),
+    color-mix(in srgb, var(--material-coat) calc((var(--surface-alpha) + var(--surface-shade)) * 100%), transparent);
+  border-color: color-mix(in srgb, var(--glass-rim-color) calc(var(--glass-rim) * 102%), transparent);
+  box-shadow: var(--glass-rim-shadow), 0 4px 16px #0606154a;
+}
+.glass :is(.top, .hero-actions > button, .rail-arrow, .widget:not(.art-widget), .stat,
+  .settings-panel, .action-menu, .notice, dialog:not(.panorama)[open], .session-recap, .glass-sample),
+.glass.ach-toast {
+  backdrop-filter: blur(var(--surface-blur)) saturate(1.14);
+}
+.glass .top {
+  --surface-shade: var(--glass-top-shade);
+  --surface-tint: color-mix(in srgb, var(--glass-tint) 13%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--glass-rim-color) calc(var(--glass-rim) * 120%), transparent);
+}
+.glass :is(.top nav .active svg, .search svg) { color: color-mix(in srgb, var(--glass-tint) 57%, white); }
+.glass .search { box-shadow: inset 0 1px 1px #f7f1ff26, inset 0 -2px 7px #070b1a53; }
+.glass .search:focus-within { border-color: color-mix(in srgb, var(--glass-tint) 65%, transparent); }
+.glass .hero-actions .primary {
+  --surface-tint: color-mix(in srgb, var(--glass-tint) 48%, transparent);
+  --surface-alpha: max(0.45, var(--glass-liquid-alpha));
+  --surface-reflection: calc(var(--glass-reflection) * 1.33);
+  color: #fffaff;
+  text-shadow: 0 1px 5px #080819c7;
+  border-color: color-mix(in srgb, var(--glass-rim-color) 54%, transparent);
+  box-shadow: var(--glass-rim-shadow), inset 0 0 11px #f2ddff23,
+    0 4px 22px color-mix(in srgb, var(--glass-tint) 25%, #09091966);
+}
+.glass[data-glass-style="frosted"] .hero-actions .primary { --surface-alpha: max(0.52, var(--glass-frost-alpha)); }
+.glass[data-glass-style="clear"] .hero-actions .primary { --surface-alpha: max(0.4, var(--glass-clear-alpha)); }
+.glass :is(.hero-actions button, .rail-arrow, .top nav button, .top .icon, [data-glass-interactive]):focus-visible {
+  --glass-pointer-x: 50%;
+  --glass-pointer-y: 2%;
+  outline: 2px solid color-mix(in srgb, var(--glass-tint) 68%, white);
+  outline-offset: 2px;
+}
+.glass.animated :is(.hero-actions button, .rail-arrow, [data-glass-interactive]) {
+  transition: scale 140ms ease, box-shadow 180ms ease;
+}
+.glass.animated:not([data-glass-quality="lite"]) :is(.hero-actions button, .rail-arrow, [data-glass-interactive]):active:not(:disabled) {
+  scale: 0.968;
+  box-shadow: var(--glass-rim-shadow), inset 0 4px 8px #07061a53;
+}
+.glass :is([data-glass-lit], [data-glass-interactive]:focus-visible) {
+  --surface-reflection: calc(var(--glass-reflection) * 1.25);
+}
+.glass .tile[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--glass-tint) 62%, #efedf9);
+  box-shadow: var(--glass-rim-shadow), inset 0 0 0 1px #f3eaff69,
+    0 0 17px color-mix(in srgb, var(--glass-tint) 37%, transparent);
+}
+.glass .art-widget {
+  border-color: color-mix(in srgb, var(--glass-rim-color) 31%, transparent);
+  box-shadow: var(--glass-rim-shadow);
+}
+.glass .achievement-progress {
+  --progress-tone: var(--glass-tint);
+  --progress-fill: linear-gradient(to bottom, #fff9, transparent 44%),
+    linear-gradient(90deg, color-mix(in srgb, var(--progress-tone) 67%, #5352a9), var(--progress-glint, #eaddff));
+}
+.glass .recap-progress i {
+  background: linear-gradient(to bottom, #fff9 0, transparent 38%),
+    color-mix(in srgb, var(--glass-tint) 88%, #4b578e);
+}
+.glass.ach-toast {
+  --surface-tint: color-mix(in srgb, var(--ach-rarity, var(--glass-tint)) 27%, transparent);
+  --surface-alpha: max(0.56, var(--glass-liquid-alpha));
+  --surface-shade: 0.08;
+  border-color: color-mix(in srgb, var(--ach-rarity, var(--glass-tint)) 57%, #252637);
+}
+.glass :is(.session-recap, .ach-overview)[data-completed="true"] { border-color: #f2d89088; }
+
+.glass > .page :is(.settings-panel, .stat),
+.glass .glass-settings :is(select, .segmented, .switch) { backdrop-filter: none; }
+.glass[data-glass-active="false"] :is(.top, .hero-actions > button, .rail-arrow, .widget:not(.art-widget), .glass-sample),
+.glass.ach-toast[data-glass-active="false"] { backdrop-filter: none; }
+.ach-toast[data-glass-active="false"] { visibility: hidden; }
+.glass-optics { position: absolute; pointer-events: none; }
+@supports (backdrop-filter: url("#lumora-glass-refraction")) {
+  .glass[data-glass-optics="true"] .glass-sample[data-material="liquid"],
+  .glass[data-glass-optics="true"]:not(:has(.backdrop > .backdrop-position .live-backdrop-visible)) .hero-actions .primary {
+    backdrop-filter: url("#lumora-glass-refraction") blur(1px) saturate(1.19);
+  }
+}
+
+.glass-preview-tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 12px 0 8px; }
+.glass-preview {
+  position: relative;
+  display: grid;
+  align-items: end;
+  min-height: clamp(112px, 17vh, 180px);
+  overflow: hidden;
+  isolation: isolate;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #151827;
+}
+.glass-preview > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 65% 46%; z-index: -1; }
+.glass-samples { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.glass-sample {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid #ffffff35;
+  border-radius: 9px;
+  background: #191b2c;
+  color: white;
+  text-shadow: 0 1px 5px #0a0b16;
+  font-size: 0.84em;
+}
+.glass-preview .glass-sample[data-material="frosted"] { --surface-alpha: max(0.54, var(--glass-frost-alpha)); }
+.glass-preview .glass-sample[data-material="tinted"] { --surface-tint: color-mix(in srgb, var(--glass-tint) 61%, transparent); }
+.glass-sample svg { width: 0.9em; }

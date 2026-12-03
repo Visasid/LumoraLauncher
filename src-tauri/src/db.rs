@@ -29,6 +29,8 @@ pub struct Settings {
     pub transitions: bool,
     pub adaptive_colors: bool,
     pub glass: bool,
+    #[serde(default)]
+    pub glass_materials: crate::glass::Preferences,
     pub show_widgets: bool,
     #[serde(default = "sound_enabled")]
     pub startup_sound: bool,
@@ -75,6 +77,7 @@ impl Default for Settings {
             transitions: true,
             adaptive_colors: true,
             glass: true,
+            glass_materials: Default::default(),
             show_widgets: true,
             startup_sound: true,
             cover_motion: CoverMotion::Selected,
@@ -94,6 +97,7 @@ impl Settings {
         if self.parallax > 100 {
             return Err("Интенсивность параллакса должна быть от 0 до 100 %.".into());
         }
+        self.glass_materials.validate()?;
         self.game_launch.validate()
     }
 }

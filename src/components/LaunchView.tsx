@@ -27,8 +27,9 @@ export function LaunchView({ status, game, logo, mode, centeredLogo, indicator, 
   const [broken, setBroken] = useState("");
   const failed = status.phase === "failed";
   const waiting = status.phase === "launching" || status.phase === "waitingForProcess";
-  if (status.phase === "running" || status.phase === "returning") return null;
-  if (waiting) {
+  const held = status.phase === "running" || status.phase === "returning";
+  if (held && mode === "off") return null;
+  if (waiting || held) {
     return (
       <div className="launch-view" data-mode={mode} data-centered-logo={centeredLogo}>
         {mode !== "off" && !centeredLogo && (
@@ -37,13 +38,13 @@ export function LaunchView({ status, game, logo, mode, centeredLogo, indicator, 
               ? <img src={logo} alt={game.title} onError={() => setBroken(logo)} /> : game.title}
           </div>
         )}
-        <div className="launch-status" role="status">
+        {waiting && <div className="launch-status" role="status">
           {indicator && <span className="launch-indicator"><img src="/brand/symbol.svg" alt="" /></span>}
           <span>
             <strong>Запуск…</strong>
             {status.phase === "waitingForProcess" && <small>Ожидаем игровой процесс</small>}
           </span>
-        </div>
+        </div>}
         {status.phase === "waitingForProcess" &&
           <button className="secondary" onClick={cancel}>Отменить ожидание</button>}
       </div>

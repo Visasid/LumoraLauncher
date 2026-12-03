@@ -29,7 +29,7 @@ test("header follows the game accent and fades to the default on another tab", a
 test("quality presets update only visual settings and persist across reload", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
-  await expect(page.locator(".top")).toHaveCSS("backdrop-filter", "blur(12px) saturate(1.2)");
+  await expect(page.locator(".top")).toHaveCSS("backdrop-filter", /blur\([1-9][\d.]*px\) saturate/);
   await page.getByRole("button", { name: "Минимальный", exact: true }).click();
   await expect(page.getByLabel("Живые фоны игр")).not.toBeChecked();
   await expect(page.getByLabel("Стеклянные панели")).not.toBeChecked();

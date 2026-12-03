@@ -4,24 +4,22 @@ type SwitchKey =
   | "reducedMotion"
   | "transitions"
   | "adaptiveColors"
-  | "glass"
   | "showWidgets"
   | "liveBackgrounds"
   | "startupSound";
 const switches: [SwitchKey, string][] = [
   ["adaptiveColors", "Акцент в цвет игры"],
   ["transitions", "Плавная смена оформления"],
-  ["glass", "Стеклянные панели"],
   ["showWidgets", "Виджеты на главной"],
   ["liveBackgrounds", "Живые фоны игр"],
   ["reducedMotion", "Уменьшенное движение"],
   ["startupSound", "Звук заставки Lumora"],
 ];
 type QualitySettings = Pick<Settings, "glass" | "transitions" | "liveBackgrounds" | "coverMotion" | "parallax">;
-const profiles: { label: string; settings: QualitySettings }[] = [
+const profiles: { label: string; settings: QualitySettings; glassQuality?: Settings["glassMaterials"]["quality"] }[] = [
   { label: "Минимальный", settings: { glass: false, transitions: false, liveBackgrounds: false, coverMotion: "off", parallax: 0 } },
-  { label: "Сбалансированный", settings: { glass: true, transitions: true, liveBackgrounds: true, coverMotion: "selected", parallax: 25 } },
-  { label: "Максимальный", settings: { glass: true, transitions: true, liveBackgrounds: true, coverMotion: "visible", parallax: 50 } },
+  { label: "Сбалансированный", settings: { glass: true, transitions: true, liveBackgrounds: true, coverMotion: "selected", parallax: 25 }, glassQuality: "balanced" },
+  { label: "Максимальный", settings: { glass: true, transitions: true, liveBackgrounds: true, coverMotion: "visible", parallax: 50 }, glassQuality: "advanced" },
 ];
 export function SettingsView({
   settings,
@@ -35,7 +33,8 @@ export function SettingsView({
   children?: React.ReactNode;
 }) {
   const currentProfile = profiles.find(profile =>
-    (Object.keys(profile.settings) as (keyof QualitySettings)[]).every(key => profile.settings[key] === settings[key]),
+    (Object.keys(profile.settings) as (keyof QualitySettings)[]).every(key => profile.settings[key] === settings[key]) &&
+    (!profile.glassQuality || profile.glassQuality === settings.glassMaterials.quality),
   );
   return (
     <section className="page">
@@ -53,7 +52,9 @@ export function SettingsView({
             <div className="segmented" role="group" aria-label="Профиль качества">
               {profiles.map(profile => (
                 <button key={profile.label} aria-pressed={currentProfile === profile}
-                  onClick={() => change({ ...settings, ...profile.settings })}>
+                  onClick={() => change({ ...settings, ...profile.settings, glassMaterials: {
+                    ...settings.glassMaterials, quality: profile.glassQuality ?? settings.glassMaterials.quality,
+                  } })}>
                   {profile.label}
                 </button>
               ))}

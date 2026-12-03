@@ -52,6 +52,8 @@ import { AchievementSettings } from "./components/AchievementSettings";
 import { AchievementPanel } from "./components/AchievementPanel";
 import { AchievementStatistics, AchievementToast, AchievementWidget } from "./components/AchievementWidgets";
 import { LaunchSettings, LaunchView, SessionRecap } from "./components/LaunchView";
+import { GlassRefraction, GlassSettings } from "./components/GlassSettings";
+import { glassProperties, useGlassLight, useGlassPointer } from "./lib/glass";
 import { gameLaunch, launchMillis } from "./lib/gameLaunch";
 import { useGameLaunch } from "./lib/useGameLaunch";
 import { achievements } from "./lib/achievements";
@@ -140,6 +142,7 @@ export function App() {
   const dismissAward = useCallback(() => setAwards(queue => queue.slice(1)), []);
   const canManage = desktop && !offline && ready;
   const slot = useRef<HTMLSpanElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const modal = useRef<HTMLDialogElement>(null);
   const [systemReduced, setSystemReduced] = useState(() => matchMedia(motionPreference).matches);
@@ -209,7 +212,8 @@ export function App() {
     refresh: refreshActivity, setExternalLaunch, error: setError,
   });
   const launchId = lifecycle.waiting ? lifecycle.operation?.game.id : undefined;
-  const scene = lifecycle.exit?.stage ?? (lifecycle.waiting && lifecycle.mode !== "off" ? "enter" : undefined);
+  const holdLaunch = lifecycle.waiting || lifecycle.phase === "running" || lifecycle.phase === "returning";
+  const scene = lifecycle.exit?.stage ?? (holdLaunch && lifecycle.mode !== "off" ? "enter" : undefined);
   const sceneGame = scene === "enter" ? lifecycle.operation?.game : game;
   const sharedLogo = Boolean(sceneGame?.id === game.id && showHero);
   const sceneMedia = sceneGame ? data.artwork[sceneGame.id]?.assets : undefined;
@@ -218,7 +222,7 @@ export function App() {
   const sceneMode = lifecycle.exit?.mode ?? lifecycle.mode;
   const coverMotion = reduced || scene ? "off" : settings.coverMotion;
   const audioGame = showHero ? game.id : null;
-  const runningGame = Boolean(lifecycle.waiting || lifecycle.phase === "returning" || lifecycle.exit || active.size || externalLaunch);
+  const runningGame = Boolean(holdLaunch || lifecycle.exit || active.size || externalLaunch);
   const loadAudio = useCallback(() => {
     void audio.config().then(value => {
       if (value?.settings && value?.playlist) setSound(value);
@@ -256,8 +260,15 @@ export function App() {
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [externalLaunch]);
+  const glass = settings.glassMaterials;
+  const glassForeground = foreground && !scene;
+  const optics = settings.glass && glassForeground && glass.quality === "advanced" && glass.refraction > 0;
+  const glassLight = useGlassLight(root, hero, settings.glass && glassForeground && showHero && (glass.contrast || glass.brightDimming),
+    options.backgroundX ?? undefined, options.backgroundY ?? undefined, options.zoom ?? undefined);
+  const glassStyle = glassProperties(glass, glassLight);
+  useGlassPointer(root, settings.glass && glassForeground && smooth && glass.pointer && glass.quality !== "lite");
   const derivedAccent = usePalette(game.id, paletteKey(media),
-    canManage && foreground && showHero && settings.adaptiveColors && !options.accent);
+    canManage && foreground && (showHero || page === "settings") && settings.adaptiveColors && !options.accent);
   const accent = showHero
     ? options.accent ?? (settings.adaptiveColors ? derivedAccent ?? game.accent : "#c4b5fd")
     : "#c4b5fd";
@@ -600,6 +611,7 @@ export function App() {
   const currentMenu = data.games.find((g) => g.id === menu?.id);
   return (
     <div
+      ref={root}
       className={
         "app " +
         (settings.glass ? "glass " : "") +
@@ -610,6 +622,7 @@ export function App() {
           "--accent": accent,
           "--scale": settings.uiScale / 100,
           "--launch-time": launchMillis[sceneMode] + "ms",
+          ...glassStyle,
         } as CSSProperties
       }
       data-launch-scene={scene}
@@ -618,7 +631,12 @@ export function App() {
       data-launch-zoom={settings.gameLaunch.zoom}
       data-launch-dim={settings.gameLaunch.dim}
       data-launch-vignette={settings.gameLaunch.vignette}
+      data-glass-style={glass.style}
+      data-glass-quality={glass.quality}
+      data-glass-active={foreground}
+      data-glass-optics={optics}
     >
+      {optics && <GlassRefraction amount={glass.refraction} thickness={glass.thickness} />}
       <GameBackdrop
         hero={scene && sceneGame ? artUrl(sceneMedia?.hero?.file) ?? sceneGame.hero : hero}
         fallback={scene && sceneGame ? sceneGame.hero : game.hero}
@@ -750,6 +768,9 @@ export function App() {
             if (settings.startupSound) playStartup();
           }}
         >
+          <GlassSettings settings={settings} change={changeSettings}
+            images={{ current: hero, light: "/art/western.webp", dark: "/art/horror.webp" }}
+            accent={options.accent ?? (settings.adaptiveColors ? derivedAccent ?? game.accent : "#c4b5fd")} />
           <LaunchSettings value={settings.gameLaunch} change={gameLaunch => changeSettings({ ...settings, gameLaunch })}
             preview={cue => {
               if (!canManage) return;
@@ -1073,7 +1094,8 @@ export function App() {
       {achievementGame && shownAchievements && <AchievementPanel key={achievementGame.id}
         game={achievementGame} prefs={shownAchievements.preferences} revision={achievementRevision} close={() => setAchievementId(null)} />}
       {awards[0] && shownAchievements?.preferences.notifications && <AchievementToast
-        awards={awards[0]} preferences={shownAchievements.preferences} glass={settings.glass} dismiss={dismissAward} />}
+        awards={awards[0]} preferences={shownAchievements.preferences} glass={settings.glass}
+        glassStyle={{ ...glassStyle, "--accent": accent } as CSSProperties} foreground={glassForeground} dismiss={dismissAward} />}
       {collectionEditor && (
         <CollectionEditor
           collection={collectionEditor.collection}
@@ -1113,7 +1135,7 @@ export function App() {
           </div>
         </EditorDialog>
       )}
-      {feedback && !error && (
+      {feedback && !error && !scene && (
         <div className="notice" role="status">
           <Check />
           <span>{feedback}</span>
@@ -1144,7 +1166,7 @@ export function App() {
           smooth={smooth} automatic={lifecycle.autoRecap} achievementPreferences={shownAchievements?.preferences}
           close={lifecycle.dismissRecap} openAchievements={() => openAchievements(recapGame.id)} />
       )}
-      {error && (
+      {error && !scene && (
         <div className="notice" role="alert">
           <CircleHelp />
           <span>{error}</span>
