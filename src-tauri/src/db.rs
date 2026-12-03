@@ -31,6 +31,8 @@ pub struct Settings {
     pub glass: bool,
     #[serde(default)]
     pub glass_materials: crate::glass::Preferences,
+    #[serde(default)]
+    pub home_sort: HomeSort,
     pub show_widgets: bool,
     #[serde(default = "sound_enabled")]
     pub startup_sound: bool,
@@ -51,6 +53,15 @@ pub enum StartupMode {
     Full,
     Fast,
     Off,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum HomeSort {
+    #[default]
+    Recent,
+    Added,
+    Alphabetical,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -78,6 +89,7 @@ impl Default for Settings {
             adaptive_colors: true,
             glass: true,
             glass_materials: Default::default(),
+            home_sort: HomeSort::Recent,
             show_widgets: true,
             startup_sound: true,
             cover_motion: CoverMotion::Selected,

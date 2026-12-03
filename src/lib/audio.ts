@@ -24,7 +24,7 @@ export interface AudioSettings {
 
 export interface AudioConfig { settings: AudioSettings; playlist: Playlist; }
 export interface AudioStatus { track: string | null; playing: boolean; positionMs: number; error: string | null; }
-export type Cue = "startup" | "select" | "page" | "menu" | "confirm" | "back" | "navigation"
+export type Cue = "startup" | "select" | "page" | "menu" | "confirm" | "back" | "navigation" | "toggleOn" | "toggleOff"
   | "gameLaunch" | "gameReturn" | "error" | "achievement" | "rareAchievement"
   | "epicAchievement" | "legendaryAchievement" | "gameCompletion";
 

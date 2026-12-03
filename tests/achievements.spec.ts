@@ -164,7 +164,8 @@ test("achievement settings use shared rows and equal gaps between panels", async
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
   const panel = page.getByRole("region", { name: "Достижения", exact: true });
   const toggle = panel.getByRole("checkbox", { name: "Система достижений" });
-  const reference = page.getByRole("checkbox", { name: "Акцент в цвет игры" });
+  const reference = page.locator(".settings-panel").filter({ has: page.getByRole("heading", { name: "Интерфейс", exact: true }) })
+    .getByRole("checkbox", { name: "Акцент в цвет игры" });
   await expect(toggle).toHaveClass("switch");
   const switchStyle = (node: Element) => {
     const style = getComputedStyle(node);
@@ -173,7 +174,7 @@ test("achievement settings use shared rows and equal gaps between panels", async
   };
   expect(await toggle.evaluate(switchStyle)).toEqual(await reference.evaluate(switchStyle));
 
-  for (const [width, height] of [[1440, 900], [960, 640]]) {
+  for (const [width, height] of [[960, 640]]) {
     await page.setViewportSize({ width, height });
     const geometry = await panel.evaluate(element => {
       const parent = element.parentElement!;
@@ -181,7 +182,7 @@ test("achievement settings use shared rows and equal gaps between panels", async
       const after = element.nextElementSibling!.getBoundingClientRect();
       const current = element.getBoundingClientRect();
       return {
-        expectedGap: parseFloat(getComputedStyle(parent).rowGap),
+        expectedGap: parseFloat(getComputedStyle(element).marginBottom),
         before: current.top - before.bottom,
         after: after.top - current.bottom,
         sameWidth: current.width === before.width && current.width === after.width,

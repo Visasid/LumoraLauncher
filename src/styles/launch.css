@@ -16,6 +16,10 @@
   .rail, .widgets, .dots, .genre, .ornament, .hero-desc, .hero-actions, .meta, .wordmark-content) {
   transition: none;
 }
+.app[data-launch-scene] :is(.home, .page, .strip) {
+  overflow: hidden;
+  scrollbar-width: none;
+}
 .app:is([data-launch-scene="enter"], [data-launch-scene="prepare"]) {
   & > .top, & .rail { opacity: 0; transform: translateY(-72px); }
   & > .page, & .home :is(.widgets, .dots, .genre, .ornament, .hero-desc, .hero-actions, .meta) {

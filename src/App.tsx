@@ -10,7 +10,6 @@ import {
 import type { CSSProperties, MouseEvent } from "react";
 import {
   BarChart3,
-  BookOpen,
   Check,
   CircleHelp,
   Expand,
@@ -36,7 +35,7 @@ import {
   X,
 } from "lucide-react";
 import { Boot } from "./components/Boot";
-import { Home } from "./components/Home";
+import { Home, HomeSlots } from "./components/Home";
 import { GameBackdrop } from "./components/GameBackdrop";
 import { GameAppearanceSettings } from "./components/GameAppearanceSettings";
 import { paletteKey, usePalette } from "./lib/appearance";
@@ -92,6 +91,7 @@ const pages = [
 type Page = (typeof pages)[number][0];
 type Overlay = "art" | "details" | null;
 const motionPreference = "(prefers-reduced-motion: reduce)";
+const compareTitles = new Intl.Collator("ru", { numeric: true, sensitivity: "base" }).compare;
 const MusicSettings = lazy(() => import("./components/MusicSettings").then(module => ({ default: module.MusicSettings })));
 const GameMusic = lazy(() => import("./components/MusicSettings").then(module => ({ default: module.GameMusic })));
 function playStartup() {
@@ -155,9 +155,16 @@ export function App() {
   }, []);
   const pinned = new Set(data.library.pinned);
   const hidden = new Set(data.library.hidden);
+  const launchedAt = (id: string) => data.library.lastLaunched?.[id] ?? data.library.totals[id]?.lastPlayed ?? "";
   const homeGames = data.games
     .filter((g) => !hidden.has(g.id))
-    .sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)));
+    .sort((a, b) => {
+      const pinnedFirst = Number(pinned.has(b.id)) - Number(pinned.has(a.id));
+      if (pinnedFirst) return pinnedFirst;
+      if (data.settings.homeSort === "alphabetical") return compareTitles(a.title, b.title);
+      if (data.settings.homeSort === "recent") return launchedAt(b.id).localeCompare(launchedAt(a.id));
+      return 0;
+    });
   const visibleGames = page === "home" ? homeGames : data.games;
   const game =
     visibleGames.find((g) => g.id === data.selectedId) ??
@@ -199,6 +206,7 @@ export function App() {
           sessionCount: updated.library.sessionCount,
           totalSeconds: updated.library.totalSeconds,
           totals: updated.library.totals,
+          lastLaunched: updated.library.lastLaunched,
         },
       }));
     } catch (e) {
@@ -751,12 +759,15 @@ export function App() {
                 summary={gameAchievements} open={() => openAchievements(game.id)} /> : undefined}
           />
         ) : (
-          <section className="page">
-            <h1>Библиотека пуста</h1>
-            <button className="primary" onClick={() => navigate("library")}>
-              <Plus /> Открыть библиотеку
-            </button>
-          </section>
+          <main className="home">
+            <div className="rail" aria-hidden="true"><div className="strip"><HomeSlots games={0} /></div></div>
+            <section className="home-empty empty">
+              <h1>Библиотека пуста</h1>
+              <button className="primary" onClick={() => navigate("library")}>
+                <Plus /> Открыть библиотеку
+              </button>
+            </section>
+          </main>
         )
       ) : page === "settings" ? (
         <SettingsView
@@ -888,22 +899,6 @@ export function App() {
             <button autoFocus onClick={() => favorite(currentMenu)}>
               {currentMenu.favorite ? <Check /> : <Heart />}
               {currentMenu.favorite ? "Убрать из избранного" : "В избранное"}
-            </button>
-            <button
-              onClick={() => {
-                setMenu(null);
-                setOverlay("art");
-              }}
-            >
-              <Expand /> Открыть панораму
-            </button>
-            <button
-              onClick={() => {
-                setMenu(null);
-                setOverlay("details");
-              }}
-            >
-              <BookOpen /> Об игре и запуске
             </button>
             {canManage && data.library.entries[currentMenu.id] && (
               <button

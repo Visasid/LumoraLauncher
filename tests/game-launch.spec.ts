@@ -6,14 +6,18 @@ test.beforeEach(async ({ page }) => {
     const game = { id: "fixture", title: "Кристальный рубеж", subtitle: "", description: "",
       genre: "Приключения", year: "", accent: "#ad90f0", hero: "/art/rpg.webp",
       cover: "/art/rpg-cover.webp", favorite: false, wordmark: "", chapter: "" };
+    const homeFixture = new URLSearchParams(location.search).has("home-fixture");
+    const games = homeFixture ? [game, { ...game, id: "amber", title: "Янтарь" }, { ...game, id: "arch", title: "Арка" }] : [game];
     const preferences = { enabled: true, automatic: true, rarity: true, sound: true, volume: 30 };
     const session = { id: 41, gameId: game.id, startedAt: "2026-01-01 12:00:00", seconds: 245,
       endedAt: null as string | null, status: "active", seen: false };
     type Phase = "waitingForProcess" | "running" | "returning" | "failed" | "cancelled";
     const ipcPhase = () => phase === "failed"
       ? { phase, message: "Lumora не обнаружила игровой процесс за отведённое время." }
-      : { phase, sessionId: 41 };
+      : { phase, sessionId: 41, counted: !shortRun };
     let phase: Phase = "waitingForProcess";
+    let shortRun = false;
+    let startup = false;
     let launched = 0;
     let awardsLoaded = false;
     const cues: { cue: string; level?: number; timelineMs?: number }[] = [];
@@ -36,22 +40,28 @@ test.beforeEach(async ({ page }) => {
         convertFileSrc: (path: string) => path,
         invoke: async (command: string, args: {
           handler: number; event: string; cue: string; level?: number; timelineMs?: number; settings: typeof settings;
+          enabled?: boolean;
         }) => {
           if (command === "plugin:event|listen") {
             listeners.set(args.event, args.handler);
             return args.handler;
           }
-          if (command === "bootstrap") return { games: [game], settings, selectedId: game.id, artwork: {}, appearance: {},
+          if (command === "bootstrap") return { games, settings, selectedId: game.id, artwork: {}, appearance: {},
             library: { entries: { [game.id]: { kind: "exe", target: "fixture.exe", title: game.title, arguments: [],
               directory: "", trackingPath: "", genre: game.genre, description: "" } }, collections: [],
-              sessions: launched && phase !== "failed" && phase !== "cancelled" ? [session] : [],
-              totalSeconds: 0, sessionCount: 0, totals: {}, hidden: [], pinned: [] } };
+              sessions: launched && phase !== "failed" && phase !== "cancelled" && !(phase === "returning" && shortRun) ? [session] : [],
+              totalSeconds: 0, sessionCount: 0, totals: {}, lastLaunched: homeFixture ? { amber: "2026-01-01 13:00:00" } : {},
+              hidden: [], pinned: [] } };
+          if (command === "windows_startup") {
+            startup = args?.enabled ?? startup;
+            return startup;
+          }
           if (command === "save_settings") { Object.assign(settings, args.settings); return; }
           if (command === "achievement_overview") return { preferences, summaries: {} };
           if (command === "begin_game_launch") { launched++; phase = "waitingForProcess"; return ipcPhase(); }
           if (command === "game_launch_status") return ipcPhase();
           if (command === "cancel_game_wait") { phase = "cancelled"; return ipcPhase(); }
-          if (command === "pending_recaps") return phase === "returning" ? [41] : [];
+          if (command === "pending_recaps") return phase === "returning" && !shortRun ? [41] : [];
           if (command === "session_recap") return {
             id: 41, gameId: game.id, endedAt: "2026-01-01 12:04:05", seconds: 245, totalSeconds: 890,
             awards: awardsLoaded ? [{ id: 49, title: "Последний кристалл", hasIcon: true, rarity: 0.5 }] : [],
@@ -70,8 +80,9 @@ test.beforeEach(async ({ page }) => {
         count: () => launched,
         cues: () => cues.map(sound => sound.cue),
         cueData: () => cues,
-        change: (next: Phase) => {
+        change: (next: Phase, wasShort = false) => {
           phase = next;
+          shortRun = wasShort;
           session.seen = phase === "running" || phase === "returning";
           session.status = phase === "returning" ? "completed" : "active";
           session.endedAt = phase === "returning" ? "2026-01-01 12:04:05" : null;
@@ -88,12 +99,58 @@ declare global {
     launchFixture: {
       count: () => number; cues: () => string[]; award: () => void;
       cueData: () => { cue: string; level?: number; timelineMs?: number }[];
-      change: (next: "running" | "returning" | "failed") => void;
+      change: (next: "running" | "returning" | "failed", short?: boolean) => void;
     };
   }
 }
 
 const play = (page: Page) => page.getByRole("button", { name: "Играть", exact: true });
+
+test("home slots, settings and short launch return work together", async ({ page }) => {
+  await page.goto("/?home-fixture=1");
+  const tiles = page.locator(".strip .tile");
+  const placeholders = page.locator(".strip .tile-slot");
+  await expect(tiles.first()).toHaveText("Янтарь");
+  await expect(placeholders).toHaveCount(5);
+  expect((await tiles.first().boundingBox())?.width).toBe((await placeholders.first().boundingBox())?.width);
+  await tiles.filter({ hasText: "Кристальный рубеж" }).click({ button: "right" });
+  const menu = page.locator(".action-menu");
+  await expect(menu.getByText(/Открыть панораму|Об игре и запуске/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  const sort = page.getByLabel("Сортировка игр на главной");
+  await expect(sort).toHaveValue("recent");
+  await sort.selectOption("alphabetical");
+  const settingMenu = page.locator(".settings-panels");
+  const columns = () => settingMenu.evaluate(node => new Set([...node.children].map(panel => panel.getBoundingClientRect().left)).size);
+  expect(await columns()).toBeGreaterThan(1);
+  await page.setViewportSize({ width: 960, height: 640 });
+  expect(await columns()).toBe(1);
+  const startup = page.getByRole("checkbox", { name: "Запускать Lumora при входе в Windows" });
+  await startup.check();
+  await expect(startup).toBeChecked();
+  await startup.uncheck();
+  await expect(startup).not.toBeChecked();
+  expect(await page.evaluate(() => window.launchFixture.cues())).toEqual(expect.arrayContaining(["toggleOn", "toggleOff"]));
+  await page.getByRole("button", { name: "Главная", exact: true }).click();
+  await expect(tiles.first()).toHaveText("Арка");
+  const home = page.locator(".home");
+  await home.evaluate(node => {
+    const overflow = document.createElement("div");
+    overflow.style.flex = "0 0 1000px";
+    node.append(overflow);
+  });
+  await expect(home).toHaveCSS("overflow-y", "auto");
+  await play(page).click();
+  await expect(home).toHaveCSS("scrollbar-width", "none");
+  await page.evaluate(() => window.launchFixture.change("running"));
+  await expect(page.locator(".hero-actions .primary")).toHaveText("В игре");
+  await expect(home).toHaveCSS("overflow-y", "hidden");
+  await page.evaluate(() => window.launchFixture.change("returning", true));
+  await expect(play(page)).toBeEnabled();
+  await expect(home).toHaveCSS("overflow-y", "auto");
+  await expect(page.getByRole("complementary", { name: "Итоги игровой сессии" })).toHaveCount(0);
+});
 
 test("the original title flies to the center then returns after process exit", async ({ page }) => {
   await page.goto("/");

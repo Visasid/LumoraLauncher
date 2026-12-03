@@ -131,6 +131,8 @@ pub enum Cue {
     Confirm,
     Back,
     Navigation,
+    ToggleOn,
+    ToggleOff,
     GameLaunch,
     GameReturn,
     Error,

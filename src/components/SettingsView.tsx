@@ -1,4 +1,7 @@
-import type { Settings } from "../lib/platform";
+import { useEffect, useState } from "react";
+import { desktop, windowsStartup } from "../lib/platform";
+import type { HomeSort, Settings } from "../lib/platform";
+import { audio } from "../lib/audio";
 import { Monitor, Sparkles, SlidersHorizontal, Volume2 } from "lucide-react";
 type SwitchKey =
   | "reducedMotion"
@@ -32,12 +35,41 @@ export function SettingsView({
   replay: () => void;
   children?: React.ReactNode;
 }) {
+  const [startup, setStartup] = useState<boolean>();
+  const [updatingStartup, setUpdatingStartup] = useState(false);
+  const [startupError, setStartupError] = useState("");
+  useEffect(() => {
+    if (!desktop) return;
+    let live = true;
+    void windowsStartup().then(enabled => {
+      if (live) setStartup(enabled === true);
+    }).catch(error => {
+      if (live) setStartupError(String(error));
+    });
+    return () => { live = false; };
+  }, []);
+  async function updateStartup(enabled: boolean) {
+    setStartupError("");
+    setUpdatingStartup(true);
+    try {
+      setStartup(await windowsStartup(enabled));
+    } catch (error) {
+      setStartupError(String(error));
+    } finally {
+      setUpdatingStartup(false);
+    }
+  }
   const currentProfile = profiles.find(profile =>
     (Object.keys(profile.settings) as (keyof QualitySettings)[]).every(key => profile.settings[key] === settings[key]) &&
     (!profile.glassQuality || profile.glassQuality === settings.glassMaterials.quality),
   );
   return (
-    <section className="page">
+    <section className="page" onChangeCapture={event => {
+      const input = event.target;
+      if (desktop && input instanceof HTMLInputElement && input.type === "checkbox") {
+        void audio.cue(input.checked ? "toggleOn" : "toggleOff").catch(() => {});
+      }
+    }}>
       <p className="eyebrow">
         <SlidersHorizontal /> Персонализация
       </p>
@@ -60,6 +92,21 @@ export function SettingsView({
               ))}
             </div>
           </div>
+          {desktop && <label className="setting">
+            <span>Запускать Lumora при входе в Windows</span>
+            <input className="switch" type="checkbox" checked={startup === true}
+              disabled={startup === undefined || updatingStartup}
+              onChange={event => void updateStartup(event.target.checked)} />
+          </label>}
+          {startupError && <p className="editor-error" role="alert">{startupError}</p>}
+          <label className="setting">
+            <span>Сортировка игр на главной</span>
+            <select value={settings.homeSort} onChange={event => change({ ...settings, homeSort: event.target.value as HomeSort })}>
+              <option value="recent">По недавно запущенным</option>
+              <option value="added">По порядку добавления</option>
+              <option value="alphabetical">По алфавиту</option>
+            </select>
+          </label>
           <label className="setting">
             <span>Масштаб интерфейса</span>
             <span className="inline">

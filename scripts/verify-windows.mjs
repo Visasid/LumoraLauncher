@@ -147,17 +147,19 @@ try {
   await poster.click();
   await page.getByRole("button", { name: "Играть", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "В игре", exact: true }),
-  ).toBeDisabled();
+    page.locator(".hero-actions .primary"),
+  ).toHaveText("В игре");
+  await expect.poll(async () =>
+    (await snapshot()).library.sessions.some(row => row.gameId === fixtureId),
+    { timeout: 16000 },
+  ).toBe(false);
   await page.getByRole("button", { name: "Статистика", exact: true }).click();
   const session = page
     .locator(".session-row")
     .filter({ hasText: testTitle })
     .first();
-  await expect(session).toContainText("Завершена", { timeout: 16000 });
-  expect(
-    (await snapshot()).library.totals[fixtureId].seconds,
-  ).toBeGreaterThanOrEqual(2);
+  await expect(session).toHaveCount(0);
+  expect((await snapshot()).library.totals[fixtureId]).toBeUndefined();
   await page.getByRole("button", { name: "Коллекции", exact: true }).click();
   await page
     .getByRole("button", { name: "Новая коллекция", exact: true })

@@ -39,7 +39,7 @@ export function useGameLaunch({
   const [pending, setPending] = useState<number[]>([]);
   const [recapTarget, setRecapTarget] = useState<{ id: number; automatic: boolean }>();
   const [recap, setRecap] = useState<Recap>();
-  const [exit, setExit] = useState<{ id: number; game: string; mode: Startup; stage: "prepare" | "reveal" }>();
+  const [exit, setExit] = useState<{ id: number; game: string; mode: Startup; stage: "prepare" | "reveal"; counted: boolean }>();
   const acknowledged = useRef(new Set<number>());
   const phase = operation?.status.phase ?? "idle";
   const waiting = phase === "launching" || phase === "waitingForProcess";
@@ -141,15 +141,17 @@ export function useGameLaunch({
     const id = finished ?? pending.find(id => !acknowledged.current.has(id));
     if (id === undefined) return;
     if (recapTarget && finished === undefined) return;
-    if (finished !== undefined && operation) {
+    if (finished !== undefined && operation?.status.phase === "returning") {
+      const { counted } = operation.status;
       current.current = undefined;
       setOperation(undefined);
       if (preferences.returnSound) void audio.cue("gameReturn", preferences.returnVolume).catch(() => {});
       if (!obstructed && mode !== "off" && preferences.animateReturn && page === "home"
         && operation.page === page && operation.game.id === selected) {
-        setExit({ id, game: operation.game.id, mode, stage: "prepare" });
+        setExit({ id, game: operation.game.id, mode, stage: "prepare", counted });
         return;
       }
+      if (!counted) return;
     }
     if (preferences.showRecaps) showRecap(id, true);
     else acknowledge(id);
@@ -171,6 +173,7 @@ export function useGameLaunch({
     }
     const timer = setTimeout(() => {
       setExit(undefined);
+      if (!exit.counted) return;
       if (preferences.showRecaps) showRecap(exit.id, true);
       else acknowledge(exit.id);
     }, launchMillis[exit.mode] + 60);

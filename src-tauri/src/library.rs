@@ -72,9 +72,12 @@ pub struct Library {
     pub total_seconds: i64,
     pub session_count: i64,
     pub totals: BTreeMap<String, GameTotals>,
+    pub last_launched: BTreeMap<String, String>,
     pub hidden: Vec<String>,
     pub pinned: Vec<String>,
 }
+
+pub(crate) const MIN_SESSION_SECONDS: i64 = 60;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -241,11 +244,12 @@ impl Database {
             .connection
             .prepare(
                 "SELECT id,game_id,started_at,ended_at,duration_seconds,status,seen_at IS NOT NULL
-            FROM sessions WHERE id < ?1 ORDER BY id DESC LIMIT 100",
+            FROM sessions WHERE id < ?1 AND (status='active' OR duration_seconds>=?2)
+            ORDER BY id DESC LIMIT 100",
             )
             .map_err(text_error)?;
         let rows = statement
-            .query_map([before.unwrap_or(i64::MAX)], |r| {
+            .query_map([before.unwrap_or(i64::MAX), MIN_SESSION_SECONDS], |r| {
                 Ok(Session {
                     id: r.get(0)?,
                     game_id: r.get(1)?,
@@ -315,9 +319,15 @@ impl Database {
                 .map_err(text_error)?;
         }
         let sessions = self.sessions_before(None)?;
-        let mut statement = self.connection.prepare("SELECT game_id, sum(duration_seconds),count(*), max(started_at) FROM sessions GROUP BY game_id").map_err(text_error)?;
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT game_id,sum(duration_seconds),count(*),max(started_at) FROM sessions
+            WHERE duration_seconds>=?1 GROUP BY game_id",
+            )
+            .map_err(text_error)?;
         let totals: BTreeMap<String, GameTotals> = statement
-            .query_map([], |r| {
+            .query_map([MIN_SESSION_SECONDS], |r| {
                 Ok((
                     r.get(0)?,
                     GameTotals {
@@ -332,6 +342,14 @@ impl Database {
             .map_err(text_error)?;
         let total_seconds = totals.values().map(|t| t.seconds).sum();
         let session_count = totals.values().map(|t| t.count).sum();
+        let mut launches = self.connection.prepare(
+            "SELECT game_id,max(started_at) FROM sessions WHERE seen_at IS NOT NULL GROUP BY game_id"
+        ).map_err(text_error)?;
+        let last_launched = launches
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(text_error)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(text_error)?;
         let mut flags = self
             .connection
             .prepare("SELECT id,hidden,pinned FROM games WHERE hidden OR pinned")
@@ -363,6 +381,7 @@ impl Database {
             total_seconds,
             session_count,
             totals,
+            last_launched,
             hidden,
             pinned,
         })

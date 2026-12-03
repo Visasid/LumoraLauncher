@@ -262,7 +262,7 @@ impl Monitor {
             if continuing {
                 track.seen = Some(time);
                 let first = prior_seen.is_none();
-                db.connection.execute("UPDATE sessions SET started_at=CASE WHEN ?2 THEN datetime(?3,'unixepoch') ELSE started_at END,seen_at=datetime(?3,'unixepoch'), duration_seconds=MAX(0,?3-unixepoch(started_at)),process_identity=?4 WHERE id=?1",
+                db.connection.execute("UPDATE sessions SET started_at=CASE WHEN ?2 THEN datetime(?3,'unixepoch') ELSE started_at END,seen_at=datetime(?3,'unixepoch'), duration_seconds=CASE WHEN ?2 THEN 0 ELSE MAX(0,?3-unixepoch(started_at)) END,process_identity=?4 WHERE id=?1",
                     params![id,first,time as i64,serde_json::to_string(&track).map_err(text_error)?]).map_err(text_error)?;
                 if first {
                     self.forget_wait(id);
@@ -600,14 +600,20 @@ mod tests {
         for _ in 0..18 {
             std::thread::sleep(std::time::Duration::from_millis(500));
             resumed.poll(&db, false).unwrap();
-            if db.library().unwrap().sessions[0].status == "completed" {
+            if db.library().unwrap().sessions.is_empty() {
                 break;
             }
         }
-        let session = db.library().unwrap().sessions.remove(0);
-        assert_eq!(session.status, "completed");
-        assert!(session.seconds >= 2);
-        assert!(session.ended_at.is_some());
+        let (status, ended): (String, bool) = db
+            .connection
+            .query_row(
+                "SELECT status,ended_at IS NOT NULL FROM sessions WHERE game_id=?1",
+                [&id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(status, "completed");
+        assert!(ended);
     }
     #[test]
     fn reads_real_windows_shortcut_arguments_and_folder() {

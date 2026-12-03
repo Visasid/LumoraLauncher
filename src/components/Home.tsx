@@ -24,6 +24,16 @@ import type { Overview } from "../lib/achievements";
 import type { Appearance } from "../lib/appearance";
 import type { ReactNode } from "react";
 
+const visibleSlots = 8;
+
+export function HomeSlots({ games }: { games: number }) {
+  return Array.from({ length: Math.max(0, visibleSlots - games) }, (_, index) => (
+    <span className="tile-slot" key={index} aria-hidden="true">
+      <img src="/brand/symbol.svg" alt="" draggable={false} />
+    </span>
+  ));
+}
+
 export interface HomeProps {
   games: Game[];
   artwork: ArtworkIndex;
@@ -108,7 +118,7 @@ export function Home({
       inline: "nearest",
       behavior: smooth ? "smooth" : "instant",
     });
-  }, [game.id, smooth]);
+  }, [game.id, index, smooth]);
   useEffect(() => {
     const node = strip.current;
     function wheel(e: WheelEvent) {
@@ -185,6 +195,7 @@ export function Home({
               </button>
             );
           })}
+          <HomeSlots games={games.length} />
         </div>
         <button
           className="rail-arrow"

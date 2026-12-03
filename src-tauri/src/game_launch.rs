@@ -2,7 +2,7 @@ use crate::{
     achievement_commands::{self, Trigger},
     achievements::{Mode, Preview},
     db::{Database, Result, StartupMode},
-    library::text_error,
+    library::{text_error, MIN_SESSION_SECONDS},
     with_database, AppState,
 };
 use rusqlite::{params, Connection, OptionalExtension};
@@ -74,7 +74,7 @@ pub enum Status {
     HandedOff,
     WaitingForProcess { session_id: i64 },
     Running { session_id: i64 },
-    Returning { session_id: i64 },
+    Returning { session_id: i64, counted: bool },
     Failed { message: String },
     Cancelled,
 }
@@ -84,16 +84,16 @@ fn status(db: &Database, id: i64, game: &str, failure: Option<String>) -> Result
     let state = db
         .connection
         .query_row(
-            "SELECT status,seen_at IS NOT NULL FROM sessions WHERE id=?1 AND game_id=?2",
+            "SELECT status,seen_at IS NOT NULL,duration_seconds FROM sessions WHERE id=?1 AND game_id=?2",
             params![id, game],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?, r.get::<_, i64>(2)?)),
         )
         .optional()
         .map_err(text_error)?;
-    Ok(match state.as_ref().map(|(s, seen)| (s.as_str(), *seen)) {
-        Some(("active", false)) => Status::WaitingForProcess { session_id: id },
-        Some(("active", true)) => Status::Running { session_id: id },
-        Some(_) => Status::Returning { session_id: id },
+    Ok(match state.as_ref().map(|(s, seen, seconds)| (s.as_str(), *seen, *seconds)) {
+        Some(("active", false, _)) => Status::WaitingForProcess { session_id: id },
+        Some(("active", true, _)) => Status::Running { session_id: id },
+        Some((_, _, seconds)) => Status::Returning { session_id: id, counted: seconds >= MIN_SESSION_SECONDS },
         None => Status::Failed {
             message: failure.unwrap_or_else(|| "Lumora не обнаружила игровой процесс за отведённое время. Проверьте путь к EXE и клиент магазина.".into()),
         },
@@ -247,6 +247,7 @@ pub fn capture_awards(db: &Database, game: &str, session: Option<i64>) -> Result
         SELECT s.id,a.id,a.title,coalesce(a.local_icon,a.icon,a.locked_icon) IS NOT NULL,
         a.rarity,NOT a.excluded,min(h.earned_at)
         {RECAP_AWARDS} AND s.game_id=?1 AND s.ended_at IS NOT NULL AND (?2 IS NULL OR s.id=?2)
+        AND s.duration_seconds>=?3
         GROUP BY s.id,a.id
         ON CONFLICT(session_id,achievement_id) DO UPDATE SET
         rarity=coalesce(excluded.rarity, session_recap_awards.rarity),
@@ -254,7 +255,7 @@ pub fn capture_awards(db: &Database, game: &str, session: Option<i64>) -> Result
         WHERE (excluded.rarity IS NOT NULL AND excluded.rarity IS NOT session_recap_awards.rarity)
            OR excluded.has_icon IS NOT session_recap_awards.has_icon
            OR excluded.earned_at IS NOT session_recap_awards.earned_at"
-    ), params![game, session]).map_err(text_error)?;
+    ), params![game, session, MIN_SESSION_SECONDS]).map_err(text_error)?;
     Ok(())
 }
 
@@ -268,9 +269,10 @@ pub fn pending_award(db: &Database, game: &str, achievement: i64) -> Result<bool
     db.connection
         .query_row(
             &format!(
-        "SELECT EXISTS(SELECT 1 {RECAP_AWARDS} AND s.game_id=?1 AND a.id=?2 AND r.dismissed=0)"
+        "SELECT EXISTS(SELECT 1 {RECAP_AWARDS} AND s.game_id=?1 AND a.id=?2 AND r.dismissed=0
+         AND s.duration_seconds>=?3)"
     ),
-            params![game, achievement],
+            params![game, achievement, MIN_SESSION_SECONDS],
             |r| r.get(0),
         )
         .map_err(text_error)
@@ -300,11 +302,11 @@ fn recap(db: &Database, id: i64) -> Result<Recap> {
         .query_row(
             "SELECT s.game_id,s.ended_at,s.duration_seconds,
         (SELECT coalesce(sum(prior.duration_seconds),0) FROM sessions prior
-        WHERE prior.game_id=s.game_id AND prior.id<=s.id AND prior.status<>'active'),
+        WHERE prior.game_id=s.game_id AND prior.id<=s.id AND prior.status<>'active' AND prior.duration_seconds>=?2),
         r.account,r.steam_app,CASE WHEN r.session_id IS NULL THEN NULL ELSE r.earned_before END
         FROM sessions s LEFT JOIN session_recaps r ON r.session_id=s.id
-        WHERE s.id=?1 AND s.status<>'active' AND s.ended_at IS NOT NULL",
-            [id],
+        WHERE s.id=?1 AND s.status<>'active' AND s.ended_at IS NOT NULL AND s.duration_seconds>=?2",
+            [id, MIN_SESSION_SECONDS],
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,
@@ -431,9 +433,10 @@ pub async fn pending_recaps(state: State<'_, AppState>) -> Result<Vec<i64>> {
         let mut query = db.connection.prepare(
             "SELECT s.id FROM session_recaps r JOIN sessions s ON s.id=r.session_id
             WHERE r.dismissed=0 AND s.status IN ('completed','interrupted') AND s.ended_at IS NOT NULL
+            AND s.duration_seconds>=?1
             ORDER BY s.id DESC LIMIT 20"
         ).map_err(text_error)?;
-        let rows = query.query_map([], |r| r.get(0)).map_err(text_error)?;
+        let rows = query.query_map([MIN_SESSION_SECONDS], |r| r.get(0)).map_err(text_error)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(text_error)
     }).await
 }
@@ -492,11 +495,43 @@ mod tests {
     }
 
     #[test]
+    fn minute_threshold_keeps_launch_status_separate_from_statistics() {
+        let db = database();
+        db.connection.execute_batch("
+            INSERT INTO sessions(id,game_id,started_at,seen_at,ended_at,duration_seconds,status) VALUES
+                (1,'rpg',datetime(100,'unixepoch'),datetime(160,'unixepoch'),datetime(160,'unixepoch'),60,'completed'),
+                (2,'rpg',datetime(200,'unixepoch'),datetime(259,'unixepoch'),datetime(259,'unixepoch'),59,'completed');"
+        ).unwrap();
+        let library = db.library().unwrap();
+        assert_eq!(library.session_count, 1);
+        assert_eq!(library.total_seconds, 60);
+        assert_eq!(
+            library
+                .sessions
+                .iter()
+                .map(|entry| entry.id)
+                .collect::<Vec<_>>(),
+            [1]
+        );
+        assert_eq!(library.last_launched["rpg"], "1970-01-01 00:03:20");
+        assert!(matches!(
+            status(&db, 2, "rpg", None).unwrap(),
+            Status::Returning { counted: false, .. }
+        ));
+        assert!(matches!(
+            status(&db, 1, "rpg", None).unwrap(),
+            Status::Returning { counted: true, .. }
+        ));
+        assert!(recap(&db, 2).is_err());
+        assert_eq!(recap(&db, 1).unwrap().total_seconds, 60);
+    }
+
+    #[test]
     fn recap_attributes_dated_unlocks_to_the_original_session_and_account() {
         let db = database();
         db.connection.execute_batch("
-            INSERT INTO sessions(id,game_id,started_at,seen_at,ended_at,status)
-            VALUES(40,'rpg',datetime(100,'unixepoch'),datetime(150,'unixepoch'),datetime(150,'unixepoch'),'completed');
+            INSERT INTO sessions(id,game_id,started_at,seen_at,ended_at,duration_seconds,status)
+            VALUES(40,'rpg',datetime(100,'unixepoch'),datetime(160,'unixepoch'),datetime(160,'unixepoch'),60,'completed');
             INSERT INTO session_recaps(session_id,account,steam_app,earned_before,total_before,known_unlock)
             VALUES(40,'76561198000000001',480,4,6,1);
             INSERT INTO achievements(id,game_id,source,external_app,external_id,title,rarity)
@@ -511,7 +546,7 @@ mod tests {
                    (2,2,'automatic','76561198000000001',99,130),
                    (3,3,'automatic','76561198000000002',125,160),
                    (4,4,'automatic','76561198000000001',NULL,160),
-                   (5,5,'automatic','76561198000000001',155,160),
+                   (5,5,'automatic','76561198000000001',165,170),
                    (6,1,'automatic','76561198000000001',125,170),
                    (7,6,'custom','',140,180);"
         ).unwrap();
@@ -625,8 +660,8 @@ mod tests {
             Status::Running { .. }
         ));
         wait_for(&mut monitor, |status| {
-            matches!(status, Status::Returning { .. })
+            matches!(status, Status::Returning { counted: false, .. })
         });
-        assert_eq!(recap(&db, session).unwrap().game_id, id);
+        assert!(recap(&db, session).is_err());
     }
 }

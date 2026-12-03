@@ -12,6 +12,7 @@ import type { GlassPreferences } from "./glass";
 
 export type Game = (typeof catalog)[number];
 export type Startup = "full" | "fast" | "off";
+export type HomeSort = "recent" | "added" | "alphabetical";
 export interface Settings {
   startup: Startup;
   reducedMotion: boolean;
@@ -19,6 +20,7 @@ export interface Settings {
   adaptiveColors: boolean;
   glass: boolean;
   glassMaterials: GlassPreferences;
+  homeSort: HomeSort;
   showWidgets: boolean;
   startupSound: boolean;
   coverMotion: "off" | "selected" | "visible";
@@ -69,6 +71,7 @@ export interface Library {
     string,
     { seconds: number; count: number; lastPlayed: string }
   >;
+  lastLaunched: Record<string, string>;
   hidden: string[];
   pinned: string[];
 }
@@ -92,6 +95,7 @@ export async function transferLibrary(restore: boolean) {
 }
 export const onLibraryChange = (callback: () => void) =>
   listen("library-changed", callback);
+export const windowsStartup = (enabled?: boolean) => invoke<boolean>("windows_startup", { enabled });
 export const emptyLibrary = (): Library => ({
   entries: {},
   collections: [],
@@ -99,6 +103,7 @@ export const emptyLibrary = (): Library => ({
   totalSeconds: 0,
   sessionCount: 0,
   totals: {},
+  lastLaunched: {},
   hidden: [],
   pinned: [],
 });
@@ -116,6 +121,7 @@ export const defaults: Settings = {
   adaptiveColors: true,
   glass: true,
   glassMaterials: defaultGlass,
+  homeSort: "recent",
   showWidgets: true,
   startupSound: true,
   coverMotion: "selected",

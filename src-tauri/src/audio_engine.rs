@@ -561,6 +561,8 @@ fn lumora_tone(cue: Cue, tempo: f32) -> SamplesBuffer {
     let (notes, spacing, duration): (&[f32], f32, f32) = match cue {
         Cue::Select => (&[659.25], 0.0, 0.14),
         Cue::Navigation => (&[493.88], 0.0, 0.10),
+        Cue::ToggleOn => (&[523.25, 783.99], 0.024, 0.11),
+        Cue::ToggleOff => (&[659.25, 440.0], 0.022, 0.095),
         Cue::Page => (&[493.88, 739.99], 0.035, 0.17),
         Cue::Menu => (&[369.99, 493.88], 0.028, 0.13),
         Cue::Confirm => (&[493.88, 587.33, 739.99], 0.031, 0.19),

@@ -28,7 +28,8 @@ export const launchDefaults: LaunchPreferences = {
 export const launchMillis = { full: 660, fast: 300, off: 0 } as const;
 
 export type LaunchStatus =
-  | { phase: "waitingForProcess" | "running" | "returning"; sessionId: number }
+  | { phase: "waitingForProcess" | "running"; sessionId: number }
+  | { phase: "returning"; sessionId: number; counted: boolean }
   | { phase: "handedOff" | "cancelled" }
   | { phase: "failed"; message: string };
 

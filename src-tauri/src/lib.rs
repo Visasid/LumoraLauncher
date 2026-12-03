@@ -19,6 +19,7 @@ mod music_positions;
 mod process;
 mod steam_originals;
 mod steamgrid;
+mod windows_startup;
 
 use db::{Bootstrap, Database, Settings};
 use std::sync::{Arc, Mutex};
@@ -193,6 +194,7 @@ pub fn run() {
             audio::audio_pick,
             audio::audio_scene,
             audio::audio_cue,
+            windows_startup::windows_startup,
             audio::audio_status,
             library_commands::change_library,
             library_commands::launch_game,

@@ -276,8 +276,9 @@ kbd {
   flex: none;
 }
 .strip {
+  --slot-gap: clamp(8px, 0.85vw, 16px);
   display: flex;
-  gap: clamp(8px, 0.85vw, 16px);
+  gap: var(--slot-gap);
   overflow-x: auto;
   padding: 7px 5px 9px;
   scrollbar-width: none;
@@ -291,9 +292,10 @@ kbd {
   background: #161a28a8;
   border: 1px solid #ffffff20;
 }
-.tile {
+.tile,
+.tile-slot {
   display: block;
-  flex: 1 0 max(94px, 8%);
+  flex: 0 0 max(94px, calc((100% - 7 * var(--slot-gap)) / 8));
   min-width: 0;
   position: relative;
   overflow: hidden;
@@ -301,6 +303,20 @@ kbd {
   border-radius: clamp(8px, 0.75vw, 13px);
   height: clamp(68px, 11.3vh, 136px);
   background: #2b2a37;
+}
+.tile-slot {
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 0%, #6d648f20, #20223278);
+  border-color: #b9afd22b;
+  box-shadow: inset 0 1px 0 #e5dcfe16;
+}
+.tile-slot img {
+  width: clamp(16px, 21%, 32px);
+  opacity: 0.27;
+}
+.home-empty {
+  margin: auto;
 }
 .tile img,
 .poster img,
@@ -979,9 +995,16 @@ kbd {
   margin-top: 0.4em;
 }
 .settings-panels {
-  display: grid;
-  max-width: 780px;
-  gap: 16px;
+  column-width: 29em;
+  column-gap: 16px;
+  max-width: 1680px;
+}
+.settings-panels > .settings-panel {
+  display: inline-block;
+  width: 100%;
+  vertical-align: top;
+  break-inside: avoid;
+  margin-bottom: 16px;
 }
 .settings-panel h2 {
   margin: 0 0 0.6em;
