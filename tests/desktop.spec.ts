@@ -1,6 +1,31 @@
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 const shots = "docs/screenshots";
+test("header follows the game accent and fades to the default on another tab", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".boot")).toHaveCount(0);
+  const header = page.locator(".top");
+  const standard = await header.evaluate(node => getComputedStyle(node).borderBottomColor);
+  await page.locator(".tile").filter({ hasText: "WesternGame" }).click();
+  await expect(header).not.toHaveCSS("border-bottom-color", standard);
+  const samples = await header.evaluate(async node => {
+    const read = () => getComputedStyle(node).borderBottomColor;
+    await new Promise(resolve => setTimeout(resolve, 380));
+    const game = read();
+    const library = Array.from(node.querySelectorAll("button")).find(button => button.textContent === "Библиотека");
+    library?.click();
+    const frames = new Set<string>();
+    const start = performance.now();
+    while (performance.now() - start < 460) {
+      await new Promise(requestAnimationFrame);
+      frames.add(read());
+    }
+    return { game, frames: [...frames], final: read() };
+  });
+  expect(samples.game).not.toBe(standard);
+  expect(samples.frames.some(frame => frame !== samples.game && frame !== standard)).toBeTruthy();
+  expect(samples.final).toBe(standard);
+});
 test("quality presets update only visual settings and persist across reload", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
