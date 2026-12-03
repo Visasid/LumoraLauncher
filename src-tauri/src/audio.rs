@@ -242,7 +242,7 @@ pub async fn audio_pick(
     app: AppHandle,
     remaining: usize,
 ) -> Result<Picked> {
-    soundtrack_library::pick_files(state.inner().clone(), app, remaining, None).await
+    soundtrack_library::pick_files(state.inner().clone(), app, remaining).await
 }
 
 #[tauri::command]
@@ -254,6 +254,9 @@ pub async fn audio_scene(
     boot: bool,
 ) -> Result<()> {
     let state = state.inner().clone();
+    if boot || running || minimized {
+        state.soundtracks.operations.cancel(crate::soundtrack_transfer::PREVIEW);
+    }
     let request = state.audio.request();
     let scene = with_database(state.clone(), move |db| {
         let config = db.audio_config()?;

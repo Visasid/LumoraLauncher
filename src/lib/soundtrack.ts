@@ -2,21 +2,34 @@ import { invoke } from "@tauri-apps/api/core";
 import type { AudioConfig, Playlist, Track } from "./audio";
 import type { GameAppearance } from "./appearance";
 
-export const soundtrackSite = "https://downloads.khinsider.com/";
-export const soundtrackSearch = (query: string) => soundtrackSite + "search?" + new URLSearchParams({ search: query });
-export type Provider = "local" | "khinsider";
-export interface ProviderSettings { khinsider: boolean; previewVolume: number; }
-export interface Album {
-  id: string; title: string; url: string; cover: string | null; kind: string | null;
-  year: number | null; count: number | null; durationMs: number | null; formats: string[];
+export type Source = "archive" | "ostdb";
+export type Category = "all" | Source | "local";
+export type Format = "mp3" | "flac" | "ogg" | "wav";
+export const formats: Format[] = ["mp3", "flac", "ogg", "wav"];
+export const sourceNames: Record<Source, string> = { archive: "Internet Archive", ostdb: "OSTDB" };
+export interface ProviderSettings {
+  archive: boolean; ostdb: boolean; previewVolume: number; preferredFormat: Format;
+  parallelDownloads: number; cacheMib: number; autoCleanup: boolean;
 }
+export interface Album {
+  id: string; title: string; url: string; cover: string | null; source: Source;
+  game: string | null; igdbId: number | null; artist: string | null; year: number | null; count: number | null;
+  available: number | null; license: string | null; links: { label: string; url: string }[];
+}
+export interface AudioId { item: string; file: string; }
+export const audioKey = (id: AudioId) => JSON.stringify([id.item, id.file]);
+export interface Variant { id: AudioId; format: Format; bytes: number | null; license: string | null; restricted: boolean; }
 export interface Song {
-  id: string; url: string; title: string; durationMs: number | null; formats: string[]; sizes: string[];
+  id: string; title: string; durationMs: number | null; number: number | null; artist: string | null; variants: Variant[];
 }
 export interface AlbumPage { album: Album; tracks: Song[]; }
+export interface SearchPage { albums: Album[]; errors: string[]; more: boolean; }
+export interface Progress { id: AudioId; phase: "waiting" | "downloading" | "done" | "failed" | "cancelled"; received: number; total: number | null; }
+export interface Downloaded { id: AudioId; track: Track | null; error: string | null; }
 export interface MusicFile {
   file: string; title: string; format: string; bytes: number; durationMs: number | null;
-  provider: Provider; album: string | null; sourceUrl: string | null; artist: string | null;
+  provider: "local" | "archive"; album: string | null; sourceUrl: string | null; artist: string | null;
+  albumId: string | null; trackId: string | null; licenseUrl: string | null;
   addedAt: string; usedBy: string[]; global: boolean;
 }
 export interface MusicLibrary {
@@ -34,16 +47,19 @@ type PreviewAction =
 
 export const music = {
   settings: (value?: ProviderSettings) => invoke<ProviderSettings>("music_provider_settings", { value }),
-  find: (query: string, ticket: string) => invoke<Album[]>("soundtrack_find", { query, ticket }),
-  album: (id: string, ticket: string) => invoke<AlbumPage>("soundtrack_album", { id, ticket }),
-  health: (ticket: string) => invoke<void>("soundtrack_health", { ticket }),
+  find: (query: string, category: Exclude<Category, "local">, page: number, ticket: string, hint?: string) =>
+    invoke<SearchPage>("soundtrack_find", { request: { query, category, page, ticket, hint } }),
+  album: (source: Source, id: string, ticket: string) => invoke<AlbumPage>("soundtrack_album", { source, id, ticket }),
+  health: (source: Source, ticket: string) => invoke<void>("soundtrack_health", { source, ticket }),
   cancel: (ticket: string) => invoke<void>("soundtrack_cancel", { ticket }),
   open: (url: string) => invoke<void>("soundtrack_open", { url }),
-  savedAlbum: (url: string) => invoke<AlbumPage | null>("soundtrack_saved_album", { url }),
-  import: (origin: { url: string; title: string; album: string }) =>
-    invoke<{ tracks: Track[]; failures: string[] }>("soundtrack_import", { origin }),
+  download: (ticket: string, files: AudioId[]) => invoke<Downloaded[]>("soundtrack_download", { ticket, files }),
+  progress: (ticket: string) => invoke<Progress[]>("soundtrack_progress", { ticket }),
   library: () => invoke<MusicLibrary>("music_library"),
   preview: (owner: string, action: PreviewAction) => invoke<void>("music_preview", { owner, action }),
+  onlinePreview: (request: { id: AudioId; owner: string; startMs: number; volume: number; repeat: boolean }) =>
+    invoke<string>("soundtrack_preview", { request }),
+  stopPreview: (owner: string) => invoke<void>("soundtrack_stop_preview", { owner }),
   assign: (game: string | null, tracks: Placement[]) => invoke<Assignment>("music_assign", { game, tracks }),
   remove: (files: string[]) => invoke<number>("music_remove", { files }),
   folder: () => invoke<void>("music_folder"),

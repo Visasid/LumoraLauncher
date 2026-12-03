@@ -587,7 +587,9 @@ export function App() {
         else if (!windowHandle && !previousFullscreen.current && document.fullscreenElement) await document.exitFullscreen();
         setTv(false);
         setPadEdit(undefined);
-        requestAnimationFrame(() => modeButton.current?.focus({ preventScroll: true }));
+        requestAnimationFrame(() => {
+          if (!root.current?.querySelector("dialog[open]")) modeButton.current?.focus({ preventScroll: true });
+        });
       }
     } catch (problem) {
       setError(String(problem));
@@ -605,7 +607,7 @@ export function App() {
     const host = root.current;
     if (!host) return;
     const scope = padScope(host);
-    if (command === "mode" && scope === host && !holdLaunch) {
+    if (command === "mode" && !holdLaunch && (scope === host || host.querySelector(".soundtrack-browser[open]"))) {
       void toggleGamepad();
       return;
     }

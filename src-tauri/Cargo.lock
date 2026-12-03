@@ -880,7 +880,6 @@ dependencies = [
  "cssparser",
  "foldhash",
  "html5ever",
- "memchr",
  "precomputed-hash",
  "selectors",
  "tendril",
@@ -2221,7 +2220,6 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "lumora"
 version = "0.1.0"
 dependencies = [
- "dom_query",
  "image",
  "reqwest",
  "rodio",
@@ -2234,6 +2232,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
+ "time",
  "tokio",
  "uuid",
  "windows 0.62.2",

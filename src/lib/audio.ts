@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { GameAppearance } from "./appearance";
 
-export interface Track { file: string; title: string; start: number; volume?: number; provider?: "local" | "khinsider"; }
+export interface Track { file: string; title: string; start: number; volume?: number; provider?: "local" | "archive"; }
 export interface Playlist {
   tracks: Track[];
   order: "sequence" | "shuffle" | "repeatTrack";

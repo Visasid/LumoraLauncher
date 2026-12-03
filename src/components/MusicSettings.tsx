@@ -3,12 +3,12 @@ import { ArrowDown, ArrowUp, BookOpen, Music2, Plus, Search, Trash2 } from "luci
 import { audio, emptyPlaylist } from "../lib/audio";
 import type { AudioConfig, AudioStatus, Playlist } from "../lib/audio";
 import type { GameAppearance } from "../lib/appearance";
-import { music, appendTracks } from "../lib/soundtrack";
-import type { AssignCallback, Placement, Provider, ProviderSettings } from "../lib/soundtrack";
+import { music, appendTracks, formats, sourceNames } from "../lib/soundtrack";
+import type { AssignCallback, Category, Format, Placement, ProviderSettings, Source } from "../lib/soundtrack";
 import { SoundtrackBrowser } from "./SoundtrackBrowser";
 
 function PlaylistFields({ value, change, disabled, browse, game = false, builtin = false }: {
-  value: Playlist; change: (value: Playlist) => void; disabled: boolean; browse: (provider: Provider) => void;
+  value: Playlist; change: (value: Playlist) => void; disabled: boolean; browse: (category: Category) => void;
   game?: boolean; builtin?: boolean;
 }) {
   const [pending, setPending] = useState(false);
@@ -52,7 +52,7 @@ function PlaylistFields({ value, change, disabled, browse, game = false, builtin
     {value.tracks.length ? <ol className="music-tracks">
       {value.tracks.map((track, index) => <li key={track.file}>
         <span className="music-track-title">{track.title}
-          <small>{track.provider === "khinsider" ? "KHInsider" : "Локальный файл"}</small></span>
+          <small>{track.provider === "archive" ? "Internet Archive" : "Локальный файл"}</small></span>
         <label className="music-track-start">
           <span>Начало, с</span>
           <input aria-label={"Начало, с — " + track.title} type="number" required min={0} max={21600}
@@ -80,7 +80,7 @@ function PlaylistFields({ value, change, disabled, browse, game = false, builtin
       <button type="button" className="secondary" disabled={value.tracks.length >= 32} onClick={() => void pick()}>
         <Plus /> Добавить из файла
       </button>
-      <button type="button" className="secondary" onClick={() => browse("khinsider")}><Search /> Найти в KHInsider</button>
+      <button type="button" className="secondary" onClick={() => browse("all")}><Search /> Найти саундтрек</button>
       <button type="button" className="secondary" onClick={() => browse("local")}><BookOpen /> Музыкальная библиотека</button>
     </div>
     {error && <p className="editor-error" role="alert">{error}</p>}
@@ -122,7 +122,7 @@ function ProviderControls() {
       if (ticket.current) void music.cancel(ticket.current).catch(() => {});
     };
   }, []);
-  async function save(check: boolean) {
+  async function save(check?: Source) {
     if (!prefs) return;
     setBusy(true);
     setError("");
@@ -131,22 +131,41 @@ function ProviderControls() {
       await music.settings(prefs);
       if (check) {
         ticket.current = crypto.randomUUID();
-        await music.health(ticket.current);
+        await music.health(check, ticket.current);
       }
-      setStatus(check ? "KHInsider доступен." : "Настройки провайдеров сохранены.");
+      setStatus(check ? sourceNames[check] + " · подключение работает." : "Настройки провайдеров сохранены.");
     } catch (problem) { setError(String(problem)); }
     finally { ticket.current = undefined; setBusy(false); }
   }
   return <details className="game-appearance-settings">
     <summary><Music2 /> Музыкальные провайдеры</summary>
     {prefs && <>
-      <label className="setting"><span>KHInsider</span><input type="checkbox" className="switch" checked={prefs.khinsider}
-        onChange={event => setPrefs({ ...prefs, khinsider: event.target.checked })} disabled={busy} /></label>
+      {(["archive", "ostdb"] as const).map(source => <label className="setting" key={source}>
+        <span>{sourceNames[source]}</span><input type="checkbox" className="switch" checked={prefs[source]}
+          onChange={event => setPrefs({ ...prefs, [source]: event.target.checked })} disabled={busy} />
+      </label>)}
       <Volume label="Громкость предпрослушивания по умолчанию" value={prefs.previewVolume}
         change={previewVolume => setPrefs({ ...prefs, previewVolume })} />
+      <label className="setting"><span>Предпочтительный формат</span>
+        <select value={prefs.preferredFormat} onChange={event => setPrefs({ ...prefs, preferredFormat: event.target.value as Format })}>
+          {formats.map(format => <option value={format} key={format}>{format.toUpperCase()}</option>)}</select>
+      </label>
+      <label className="setting"><span>Параллельные загрузки</span>
+        <select value={prefs.parallelDownloads} onChange={event => setPrefs({ ...prefs, parallelDownloads: Number(event.target.value) })}>
+          {[1, 2, 3].map(value => <option value={value} key={value}>{value}</option>)}</select>
+      </label>
+      <label className="setting"><span>Кеш одного предпрослушивания</span>
+        <select value={prefs.cacheMib} onChange={event => setPrefs({ ...prefs, cacheMib: Number(event.target.value) })}>
+          {[8, 16, 32, 48, 64, 100].map(value => <option value={value} key={value}>{value} МиБ</option>)}</select>
+      </label>
+      <label className="setting"><span>Очищать оставшиеся временные файлы</span>
+        <input type="checkbox" className="switch" checked={prefs.autoCleanup}
+          onChange={event => setPrefs({ ...prefs, autoCleanup: event.target.checked })} />
+      </label>
       <div className="soundtrack-actions">
-        <button type="button" className="secondary" disabled={busy} onClick={() => void save(false)}>Сохранить провайдеры</button>
-        <button type="button" className="secondary" disabled={busy || !prefs.khinsider} onClick={() => void save(true)}>Проверить KHInsider</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void save()}>Сохранить провайдеры</button>
+        {(["archive", "ostdb"] as const).map(source => <button type="button" className="secondary" key={source}
+          disabled={busy || !prefs[source]} onClick={() => void save(source)}>Проверить {sourceNames[source]}</button>)}
       </div>
     </>}
     {status && <p className="art-status" role="status">{status}</p>}
@@ -162,7 +181,7 @@ export function MusicSettings({ value, update, assigned }: {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [browser, setBrowser] = useState<Provider>();
+  const [browser, setBrowser] = useState<Category>();
 
   useEffect(() => {
     let active = true;
@@ -228,7 +247,7 @@ export function MusicSettings({ value, update, assigned }: {
     <ProviderControls />
     {(error || audioState?.error) && <p className="editor-error" role="alert">{error || audioState?.error}</p>}
     {status && <p className="art-status" role="status">{status}</p>}
-    {browser && <SoundtrackBrowser provider={browser} close={() => setBrowser(undefined)}
+    {browser && <SoundtrackBrowser initialCategory={browser} close={() => setBrowser(undefined)}
       protectedFiles={draft.playlist.tracks.map(track => track.file)} add={add} />}
   </section>;
 }
@@ -240,7 +259,7 @@ export function GameMusic({ id, title, accent, value, update, assigned }: {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [browser, setBrowser] = useState<Provider>();
+  const [browser, setBrowser] = useState<Category>();
 
   async function save() {
     setBusy(true);
@@ -273,7 +292,7 @@ export function GameMusic({ id, title, accent, value, update, assigned }: {
     </form>
     {error && <p className="editor-error" role="alert">{error}</p>}
     {status && <p className="art-status" role="status">{status}</p>}
-    {browser && <SoundtrackBrowser provider={browser} gameId={id} gameTitle={title} accent={accent} close={() => setBrowser(undefined)}
+    {browser && <SoundtrackBrowser initialCategory={browser} gameId={id} gameTitle={title} accent={accent} close={() => setBrowser(undefined)}
       protectedFiles={draft.tracks.map(track => track.file)} add={add} />}
   </details>;
 }

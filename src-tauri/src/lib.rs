@@ -19,6 +19,7 @@ mod music_positions;
 mod process;
 mod soundtrack_catalog;
 mod soundtrack_library;
+mod soundtrack_transfer;
 mod steam_originals;
 mod steamgrid;
 mod windows_startup;
@@ -36,6 +37,7 @@ struct AppState {
     achievements: achievement_commands::Runtime,
     audio: audio_engine::Runtime,
     soundtracks: soundtrack_catalog::Catalog,
+    transfers: Arc<soundtrack_transfer::Transfers>,
 }
 
 async fn with_database<T: Send + 'static>(
@@ -131,6 +133,7 @@ pub fn run() {
                 directory,
                 catalog: steamgrid::Catalog::new().map_err(std::io::Error::other)?,
                 soundtracks: soundtrack_catalog::Catalog::new().map_err(std::io::Error::other)?,
+                transfers: Arc::default(),
                 achievements: achievement_commands::Runtime::new()
                     .map_err(std::io::Error::other)?,
                 monitor: Arc::new(Mutex::new(
@@ -205,8 +208,10 @@ pub fn run() {
             soundtrack_catalog::soundtrack_health,
             soundtrack_catalog::soundtrack_cancel,
             soundtrack_catalog::soundtrack_open,
-            soundtrack_catalog::soundtrack_saved_album,
-            soundtrack_library::soundtrack_import,
+            soundtrack_transfer::soundtrack_preview,
+            soundtrack_transfer::soundtrack_stop_preview,
+            soundtrack_transfer::soundtrack_download,
+            soundtrack_transfer::soundtrack_progress,
             soundtrack_library::music_library,
             soundtrack_library::music_provider_settings,
             soundtrack_library::music_assign,

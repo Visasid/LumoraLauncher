@@ -4,10 +4,10 @@ use crate::{
     audio_engine::PreviewAction,
     db::{Database, Result},
     library::text_error,
-    soundtrack_catalog::{song_page, source_ids},
+    soundtrack_catalog::Source,
     with_database, AppState,
 };
-use rodio::Source;
+use rodio::Source as _;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -27,28 +27,55 @@ const SETTINGS: &str = "music_providers";
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
     #[default]
+    #[serde(alias = "khinsider")]
     Local,
-    Khinsider,
+    Archive,
 }
 
 impl Provider {
     pub(crate) fn is_local(&self) -> bool {
         *self == Self::Local
     }
+    fn code(self) -> &'static str {
+        if self.is_local() {
+            "local"
+        } else {
+            "archive"
+        }
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
-    pub khinsider: bool,
+    pub archive: bool,
+    pub ostdb: bool,
     pub preview_volume: u8,
+    pub preferred_format: String,
+    pub parallel_downloads: u8,
+    pub cache_mib: u16,
+    pub auto_cleanup: bool,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
-            khinsider: true,
+            archive: true,
+            ostdb: true,
             preview_volume: 55,
+            preferred_format: "mp3".into(),
+            parallel_downloads: 2,
+            cache_mib: 48,
+            auto_cleanup: true,
+        }
+    }
+}
+
+impl Preferences {
+    pub fn enabled(&self, source: Source) -> bool {
+        match source {
+            Source::Archive => self.archive,
+            Source::Ostdb => self.ostdb,
         }
     }
 }
@@ -57,12 +84,14 @@ pub fn preferences(db: &Database) -> Result<Preferences> {
     Ok(db.read_json(SETTINGS)?.unwrap_or_default())
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Origin {
-    url: String,
-    album: String,
-    title: String,
+pub(crate) struct Origin {
+    pub url: String,
+    pub album: String,
+    pub title: String,
+    pub album_id: String,
+    pub track_id: String,
+    pub artist: Option<String>,
+    pub license: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -76,6 +105,9 @@ pub struct MusicFile {
     provider: Provider,
     album: Option<String>,
     source_url: Option<String>,
+    album_id: Option<String>,
+    track_id: Option<String>,
+    license_url: Option<String>,
     artist: Option<String>,
     added_at: String,
     used_by: Vec<String>,
@@ -151,7 +183,7 @@ fn title(value: &str) -> String {
     }
 }
 
-fn decode(path: &Path, name: &str) -> Result<Option<i64>> {
+pub(crate) fn decode(path: &Path, name: &str) -> Result<Option<i64>> {
     let mut decoder = rodio::Decoder::try_from(File::open(path).map_err(text_error)?)
         .map_err(|_| format!("Не удалось прочитать «{name}»."))?;
     let duration = decoder
@@ -231,6 +263,32 @@ pub(crate) fn prepare(path: &Path, root: &Path) -> Result<Prepared> {
     Ok(item)
 }
 
+pub(crate) fn prepare_received(path: PathBuf, format: &str, name: &str) -> Result<Prepared> {
+    let file = format!("{}.{format}", uuid::Uuid::new_v4().simple());
+    if !owned_track(&file) {
+        return Err("Этот формат аудио не поддерживается.".into());
+    }
+    let mut item = Prepared {
+        staging: path,
+        info: FileInfo {
+            file,
+            title: title(name),
+            format: format.into(),
+            hash: String::new(),
+            bytes: 0,
+            duration_ms: None,
+        },
+    };
+    let (bytes, hash) = copy_hash(
+        File::open(&item.staging).map_err(text_error)?,
+        std::io::sink(),
+    )?;
+    item.info.duration_ms = decode(&item.staging, name)?;
+    item.info.bytes = bytes;
+    item.info.hash = hash;
+    Ok(item)
+}
+
 fn track(file: String, title: String, provider: Provider) -> Track {
     Track {
         file,
@@ -248,9 +306,9 @@ pub(crate) fn register(
     origin: Option<&Origin>,
 ) -> Result<Track> {
     let info = &prepared.info;
-    let source = origin.map(|origin| song_page(&origin.url)).transpose()?;
-    let (album_id, source_id) = source.as_ref().and_then(source_ids).unwrap_or(("", None));
-    let url = source.as_ref().map(|url| url.as_str());
+    let (album_id, source_id) = origin.map_or((None, None), |origin| {
+        (Some(&origin.album_id), Some(&origin.track_id))
+    });
     let album = origin.map(|origin| title(&origin.album));
     let given_title = origin
         .map(|origin| title(&origin.title))
@@ -259,8 +317,8 @@ pub(crate) fn register(
         .connection
         .prepare(
             "SELECT file,title,provider FROM music_files WHERE format=?1
-         AND (sha256=?2 OR (provider='khinsider' AND album_id=?3 AND track_id=?4))
-         ORDER BY provider='khinsider' DESC,added_at",
+         AND (sha256=?2 OR (provider='archive' AND album_id=?3 AND track_id=?4))
+         ORDER BY provider='archive' DESC,added_at",
         )
         .map_err(text_error)?;
     let rows = existing
@@ -280,37 +338,46 @@ pub(crate) fn register(
         if !owned_track(&file) || !root.join(&file).is_file() {
             continue;
         }
-        if provider == "khinsider" {
-            return Ok(track(file, current_title, Provider::Khinsider));
+        if provider == "archive" {
+            return Ok(track(file, current_title, Provider::Archive));
         }
-        if source.is_some() {
+        if let Some(origin) = origin {
             db.connection.execute(
-                "UPDATE music_files SET title=?2,provider='khinsider',album=?3,album_id=?4,track_id=?5,source_url=?6 WHERE file=?1",
-                params![file, given_title, album, album_id, source_id, url]
+                "UPDATE music_files SET title=?2,provider='archive',album=?3,album_id=?4,track_id=?5,source_url=?6,artist=?7,license_url=?8 WHERE file=?1",
+                params![file, given_title, album, album_id, source_id,origin.url,origin.artist,origin.license]
             ).map_err(text_error)?;
-            return Ok(track(file, given_title, Provider::Khinsider));
+            return Ok(track(file, given_title, Provider::Archive));
         }
         return Ok(track(file, current_title, Provider::Local));
     }
     let final_path = root.join(&info.file);
     fs::rename(&prepared.staging, &final_path).map_err(text_error)?;
-    let provider = if source.is_some() {
-        Provider::Khinsider
+    let provider = if origin.is_some() {
+        Provider::Archive
     } else {
         Provider::Local
     };
     let inserted = db.connection.execute(
-        "INSERT INTO music_files(file,title,sha256,format,bytes,duration_ms,provider,album,album_id,track_id,source_url)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+        "INSERT INTO music_files(file,title,sha256,format,bytes,duration_ms,provider,album,album_id,track_id,source_url,artist,license_url)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
         params![info.file, given_title, info.hash, info.format, info.bytes as i64,
-            info.duration_ms, if provider.is_local() { "local" } else { "khinsider" },
-            album, source.as_ref().map(|_| album_id), source_id, url]
+            info.duration_ms, provider.code(), album, album_id, source_id, origin.map(|o| &o.url),
+            origin.and_then(|o| o.artist.as_ref()), origin.map(|o| &o.license)]
     );
     if let Err(error) = inserted {
         let _ = fs::remove_file(&final_path);
         return Err(text_error(error));
     }
     Ok(track(info.file.clone(), given_title, provider))
+}
+
+pub(crate) fn saved(db: &Database, root: &Path, item: &str, file: &str) -> Result<Option<Track>> {
+    let found = db.connection.query_row(
+        "SELECT file,title FROM music_files WHERE provider='archive' AND album_id=?1 AND track_id=?2 ORDER BY added_at LIMIT 1",
+        params![item, file],
+        |row| Ok(track(row.get(0)?, row.get(1)?, Provider::Archive)),
+    ).optional().map_err(text_error)?;
+    Ok(found.filter(|track| owned_track(&track.file) && root.join(&track.file).is_file()))
 }
 
 async fn discover(state: &AppState) -> Result<()> {
@@ -392,16 +459,8 @@ async fn discover(state: &AppState) -> Result<()> {
     }).await
 }
 
-pub async fn pick_files(
-    state: AppState,
-    app: AppHandle,
-    remaining: usize,
-    origin: Option<Origin>,
-) -> Result<Picked> {
-    let remaining = remaining.min(if origin.is_some() { 1 } else { TRACK_LIMIT });
-    if let Some(origin) = &origin {
-        song_page(&origin.url)?;
-    }
+pub async fn pick_files(state: AppState, app: AppHandle, remaining: usize) -> Result<Picked> {
+    let remaining = remaining.min(TRACK_LIMIT);
     let root = state.directory.join("music");
     let (prepared, mut failures) = tauri::async_runtime::spawn_blocking(move || {
         let mut output = vec![];
@@ -446,7 +505,7 @@ pub async fn pick_files(
     with_database(state, move |db| {
         let mut tracks = vec![];
         for item in prepared {
-            match register(db, &root, item, origin.as_ref()) {
+            match register(db, &root, item, None) {
                 Ok(track) => tracks.push(track),
                 Err(error) => failures.push(error),
             }
@@ -457,22 +516,13 @@ pub async fn pick_files(
 }
 
 #[tauri::command]
-pub async fn soundtrack_import(
-    state: State<'_, AppState>,
-    app: AppHandle,
-    origin: Origin,
-) -> Result<Picked> {
-    pick_files(state.inner().clone(), app, 1, Some(origin)).await
-}
-
-#[tauri::command]
 pub async fn music_library(state: State<'_, AppState>) -> Result<MusicLibrary> {
     discover(state.inner()).await?;
     let root = state.directory.join("music");
     with_database(state.inner().clone(), move |db| {
         let uses = usage(db)?;
         let mut query = db.connection.prepare(
-            "SELECT file,title,format,bytes,duration_ms,provider,album,source_url,artist,added_at FROM music_files ORDER BY added_at DESC,title"
+            "SELECT file,title,format,bytes,duration_ms,provider,album,source_url,artist,added_at,album_id,track_id,license_url FROM music_files ORDER BY added_at DESC,title"
         ).map_err(text_error)?;
         let files = query.query_map([], |row| {
             let file: String = row.get(0)?;
@@ -480,8 +530,9 @@ pub async fn music_library(state: State<'_, AppState>) -> Result<MusicLibrary> {
             Ok(MusicFile {
                 title: row.get(1)?, format: row.get(2)?, bytes: row.get::<_, i64>(3)?.max(0) as u64,
                 duration_ms: row.get::<_, Option<i64>>(4)?.and_then(|ms| u64::try_from(ms).ok()),
-                provider: if provider == "khinsider" { Provider::Khinsider } else { Provider::Local },
+                provider: if provider == "archive" { Provider::Archive } else { Provider::Local },
                 album: row.get(6)?, source_url: row.get(7)?, artist: row.get(8)?, added_at: row.get(9)?,
+                album_id: row.get(10)?, track_id: row.get(11)?, license_url: row.get(12)?,
                 used_by: uses.games.get(&file).into_iter().flatten().cloned().collect(),
                 global: uses.global.contains(&file), file,
             })
@@ -504,6 +555,14 @@ pub async fn music_provider_settings(
         if let Some(value) = value {
             if value.preview_volume > 100 {
                 return Err("Громкость должна быть от 0 до 100 %.".into());
+            }
+            if !matches!(
+                value.preferred_format.as_str(),
+                "mp3" | "flac" | "ogg" | "wav"
+            ) || !(1..=3).contains(&value.parallel_downloads)
+                || !(8..=100).contains(&value.cache_mib)
+            {
+                return Err("Проверьте формат, число загрузок и размер кеша.".into());
             }
             db.write_json(SETTINGS, &value)?;
             Ok(value)

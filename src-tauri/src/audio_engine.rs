@@ -51,6 +51,14 @@ pub enum PreviewAction {
         volume: u8,
         repeat: bool,
     },
+    #[serde(skip)]
+    PlayCached {
+        file: String,
+        start_ms: u64,
+        volume: u8,
+        repeat: bool,
+        cached: Arc<CachedAudio>,
+    },
     Pause,
     Resume,
     Seek {
@@ -90,10 +98,19 @@ pub struct PreviewStatus {
 struct Preview {
     status: PreviewStatus,
     sink: Option<Sink>,
+    cached: Option<Arc<CachedAudio>>,
     gain: f32,
     volume: u8,
     repeat: bool,
     stopping: bool,
+}
+
+pub struct CachedAudio(pub PathBuf);
+
+impl Drop for CachedAudio {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 enum Message {
@@ -552,6 +569,7 @@ impl Engine {
         start_ms: u64,
         volume: u8,
         repeat: bool,
+        cached: Option<Arc<CachedAudio>>,
     ) {
         let mut preview = Preview {
             status: PreviewStatus {
@@ -564,6 +582,7 @@ impl Engine {
                 error: None,
             },
             sink: None,
+            cached,
             gain: 0.0,
             volume: volume.min(100),
             repeat,
@@ -584,7 +603,11 @@ impl Engine {
                 volume: 100,
                 provider: Default::default(),
             };
-            let mut decoder = decode(&self.root, &track)?;
+            let mut decoder = if let Some(audio) = &preview.cached {
+                decode_file(&audio.0, "предпрослушивание")?
+            } else {
+                decode(&self.root, &track)?
+            };
             preview.status.duration_ms = decoder
                 .total_duration()
                 .map(|duration| duration.as_millis() as u64);
@@ -615,16 +638,22 @@ impl Engine {
     }
 
     fn preview_action(&mut self, owner: String, action: PreviewAction) {
-        if let PreviewAction::Play {
-            file,
-            start_ms,
-            volume,
-            repeat,
-        } = action
-        {
-            self.start_preview(owner, file, start_ms, volume, repeat);
-            return;
-        }
+        let action = match action {
+            PreviewAction::Play {
+                file,
+                start_ms,
+                volume,
+                repeat,
+            } => return self.start_preview(owner, file, start_ms, volume, repeat, None),
+            PreviewAction::PlayCached {
+                file,
+                start_ms,
+                volume,
+                repeat,
+                cached,
+            } => return self.start_preview(owner, file, start_ms, volume, repeat, Some(cached)),
+            action => action,
+        };
         let Some(preview) = &mut self.preview else {
             return;
         };
@@ -672,10 +701,12 @@ impl Engine {
                     preview.status.file.clone(),
                     preview.volume,
                 );
-                self.start_preview(owner, file, 0, volume, true);
+                let cached = preview.cached.clone();
+                self.start_preview(owner, file, 0, volume, true, cached);
             } else {
                 preview.status.phase = PreviewPhase::Finished;
                 preview.sink = None;
+                preview.cached = None;
                 preview.gain = 0.0;
             }
             return;
@@ -783,9 +814,12 @@ pub fn decode(root: &Path, track: &Track) -> Result<Decoder<std::io::BufReader<F
     if !owned_track(&track.file) {
         return Err("Выберите композицию из музыкальной библиотеки Lumora.".into());
     }
-    let file = File::open(root.join(&track.file))
-        .map_err(|_| format!("Файл «{}» не найден.", track.title))?;
-    Decoder::try_from(file).map_err(|_| format!("Не удалось декодировать «{}».", track.title))
+    decode_file(&root.join(&track.file), &track.title)
+}
+
+fn decode_file(path: &Path, name: &str) -> Result<Decoder<std::io::BufReader<File>>> {
+    let file = File::open(path).map_err(|_| format!("Файл «{name}» не найден."))?;
+    Decoder::try_from(file).map_err(|_| format!("Не удалось декодировать «{name}»."))
 }
 
 fn builtin_theme() -> Result<Decoder<Cursor<&'static [u8]>>> {

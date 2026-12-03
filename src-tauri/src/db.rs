@@ -125,13 +125,14 @@ pub struct Bootstrap {
     pub appearance: std::collections::BTreeMap<String, crate::appearance::GameAppearance>,
 }
 
-pub(crate) const SCHEMA_VERSION: i64 = 6;
+pub(crate) const SCHEMA_VERSION: i64 = 7;
 pub(crate) const MIGRATION_1: &str = include_str!("../migrations/001_initial.sql");
 pub(crate) const MIGRATION_2: &str = include_str!("../migrations/002_library.sql");
 pub(crate) const MIGRATION_3: &str = include_str!("../migrations/003_artwork.sql");
 pub(crate) const MIGRATION_4: &str = include_str!("../migrations/004_achievements.sql");
 pub(crate) const MIGRATION_5: &str = include_str!("../migrations/005_session_recaps.sql");
 pub(crate) const MIGRATION_6: &str = include_str!("../migrations/006_music_files.sql");
+pub(crate) const MIGRATION_7: &str = include_str!("../migrations/007_music_providers.sql");
 
 pub struct Database {
     pub connection: Connection,
@@ -202,6 +203,11 @@ impl Database {
         if version < 6 {
             let transaction = connection.transaction().map_err(|e| e.to_string())?;
             transaction.execute_batch(MIGRATION_6).map_err(|e| e.to_string())?;
+            transaction.commit().map_err(|e| e.to_string())?;
+        }
+        if version < 7 {
+            let transaction = connection.transaction().map_err(|e| e.to_string())?;
+            transaction.execute_batch(MIGRATION_7).map_err(|e| e.to_string())?;
             transaction.commit().map_err(|e| e.to_string())?;
         }
         Ok(Self { connection })

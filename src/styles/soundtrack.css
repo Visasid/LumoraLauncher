@@ -29,10 +29,20 @@
 .soundtrack-browser .soundtrack-toolbar form { margin-top: 0; }
 .soundtrack-toolbar form, .soundtrack-toolbar input { flex: 1 1 auto; min-width: 8ch; }
 .soundtrack-toolbar select, .soundtrack-destination select { min-width: 0; max-width: 100%; }
-.soundtrack-saved-toggle { align-self: flex-start; }
-.soundtrack-browser .soundtrack-saved { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
-.soundtrack-saved input { flex: 1; min-width: 14ch; }
-.soundtrack-saved p { flex-basis: 100%; margin: 0; }
+.soundtrack-tabs { flex-wrap: wrap; }
+.soundtrack-album-actions { margin-bottom: 12px; }
+.soundtrack-audio-source { color: color-mix(in srgb, var(--accent) 54%, white) !important; }
+.soundtrack-meta-only { color: #deca9d !important; }
+.soundtrack-attribution { align-self: flex-start; display: inline-flex; gap: 5px; color: var(--accent); font-size: .82em; }
+.soundtrack-attribution svg { width: 13px; }
+.soundtrack-queue { border: 1px solid var(--music-line); }
+.soundtrack-content progress { max-width: 96%; height: 5px; accent-color: var(--accent); }
+.soundtrack-content progress::-webkit-progress-bar { background: #c8c1ef32; border-radius: 20px; }
+.soundtrack-content progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #8170e8, var(--accent)); border-radius: 20px;
+}
+.soundtrack-album-header small { display: block; }
+.animated .soundtrack-player { animation: soundtrack-in 160ms ease-out; }
 .soundtrack-browser .secondary, .soundtrack-browser .primary { white-space: nowrap; }
 .soundtrack-message {
   flex-wrap: wrap;

@@ -1,66 +1,76 @@
 import { expect, test } from "@playwright/test";
+import type { Album, Song, Variant } from "../src/lib/soundtrack";
 
-test("the soundtrack browser combines albums, previews an imported track and saves its starting point", async ({ page }) => {
+test("combines catalogs, previews and saves only the selected format across display modes", async ({ page }) => {
   await page.addInitScript(() => {
+    sessionStorage.setItem("lumora.boot", "1");
     const settings = { startup: "off", reducedMotion: true, transitions: false, adaptiveColors: true,
-      glass: true, glassQuality: "balanced", showWidgets: true, startupSound: false, uiScale: 100, coverMotion: "off" };
-    const config = { settings: { musicEnabled: true, builtinMusic: true, musicVolume: 30, normalizeVolume: true, uiEnabled: true,
-      uiVolume: 22, startupVolume: 42, fadeMs: 1000, pauseMinimized: true, rememberPosition: true },
-      playlist: { tracks: [], order: "sequence", repeat: true, volume: 100 } };
-    const base = "https://downloads.khinsider.com/game-soundtracks/album/";
-    const albums = [
-      { id: "dusk", title: "Долина в сумерках", cover: "/art/rpg-cover.webp" },
-      { id: "stars", title: "Далёкие звёзды", cover: "/art/space-cover.webp" },
-    ].map(item => ({ ...item, url: base + item.id, year: 2026, kind: "Soundtrack", count: 3, durationMs: 570000, formats: ["MP3", "FLAC"] }));
-    const pages = [
-      ["Первый свет", "Тропа в тумане", "Огни на горизонте"],
-      ["Дальний сигнал", "Голубая орбита", "Тихий меридиан"],
-    ].map((titles, index) => {
-      const album = albums[index];
-      return { album, tracks: titles.map((title, i) => ({
-        id: "track-" + i, title, url: album.url + "/track-" + i + ".mp3",
-        durationMs: 181000 + i * 9000, formats: ["MP3", "FLAC"], sizes: ["3.2 MB", "19.1 MB"],
-      })) };
-    });
-    const files = pages.flatMap(({ album, tracks }) => tracks.slice(0, 2).map((track, i) => ({
-      file: (album.id === "dusk" ? "a" : "b").repeat(31) + i + ".mp3", title: track.title, format: "mp3",
-      bytes: 3200000, durationMs: track.durationMs, provider: "khinsider", album: album.title,
-      sourceUrl: track.url, artist: null, addedAt: "2026-12-03", usedBy: [], global: i === 1,
-    })));
+      glass: true, showWidgets: true, startupSound: false, uiScale: 100, coverMotion: "off" };
+    const config = { settings: { musicEnabled: true, builtinMusic: true, musicVolume: 30,
+      normalizeVolume: true, uiEnabled: true, uiVolume: 22, startupVolume: 42, fadeMs: 1000,
+      pauseMinimized: true, rememberPosition: true }, playlist: { tracks: [], order: "sequence", repeat: true, volume: 100 } };
+    const license = "https://creativecommons.org/licenses/by/4.0/";
+    const archive: Album = { id: "dusk", source: "archive", title: "Долина в сумерках", cover: "/art/rpg-cover.webp",
+      url: "https://archive.org/details/dusk", artist: "Lumora", game: null, igdbId: null,
+      year: 2026, count: 2, available: 1, license, links: [] };
+    const official: Album = { ...archive, id: "official", source: "ostdb", title: "Далёкие звёзды",
+      game: "Маршрут", igdbId: 42, cover: null, url: "https://ostdb.net/games/route",
+      license: null, count: null, available: null, links: [{ label: "Spotify", url: "https://open.spotify.com/album/example" }] };
+    const mp3: Variant = { id: { item: "dusk", file: "First.mp3" }, format: "mp3", bytes: 3000000, license, restricted: false };
+    const tracks: Song[] = [{ id: "First", title: "Первый свет", number: 1, artist: "Lumora", durationMs: 181000,
+      variants: [mp3, { ...mp3, id: { ...mp3.id, file: "First.flac" }, format: "flac", bytes: 19000000 }] },
+    { id: "Second", title: "Тихая орбита", number: 2, artist: null, durationMs: 173000,
+      variants: [{ ...mp3, id: { ...mp3.id, file: "Second.mp3" }, license: null }] }];
+    let fullscreen = false;
     let preview: { owner: string; file: string; phase: string; positionMs: number; durationMs: number; seekable: boolean } | null = null;
+    let release: ((cancelled: boolean) => void) | undefined;
+    let chosen: { item: string; file: string }[] = [];
     let saved: unknown;
-    let failSearch = false;
+    let failArchive = false;
     Object.assign(window, {
       isTauri: true,
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: "main" } }, transformCallback: () => 1,
         invoke: async (command: string, args: {
-          id?: string; value?: unknown; owner?: string; action?: { type: string; file: string; startMs?: number; positionMs?: number };
+          id?: string; source?: string; owner?: string; value?: unknown;
+          files?: typeof chosen; action?: { type: string; positionMs?: number }; request?: { owner: string; category: string };
         } = {}) => {
-          if (command === "bootstrap") return { games: [], selectedId: null, settings, artwork: {},
+          if (command === "bootstrap") return { games: [], selectedId: "", settings, artwork: {}, appearance: {},
             library: { entries: {}, collections: [], sessions: [], totalSeconds: 0, sessionCount: 0, totals: {}, pinned: [], hidden: [] } };
           if (command === "audio_config") return structuredClone(config);
           if (command === "audio_save") { saved = args.value; return; }
-          if (command === "audio_status") return { playing: true, track: null, error: null, preview };
-          if (command === "music_provider_settings") return { khinsider: true, previewVolume: 55 };
+          if (command === "plugin:window|is_fullscreen") return fullscreen;
+          if (command === "plugin:window|set_fullscreen") { fullscreen = args.value === true; return; }
+          if (command === "plugin:window|is_minimized") return false;
+          if (command === "music_provider_settings") return { archive: true, ostdb: true, previewVolume: 55, preferredFormat: "mp3",
+            parallelDownloads: 2, cacheMib: 48, autoCleanup: true };
           if (command === "soundtrack_find") {
-            if (failSearch) throw new Error("KHInsider показал проверку Cloudflare. Откройте поиск в обычном браузере.");
-            return albums;
+            const categories = args.request?.category;
+            return { albums: categories === "ostdb" || failArchive ? [official] : categories === "archive" ? [archive] : [archive, official],
+              errors: failArchive ? ["Не удалось подключиться к Internet Archive."] : [], more: false };
           }
-          if (command === "soundtrack_album") return pages.find(value => value.album.id === args.id);
-          if (command === "soundtrack_saved_album") return pages[0];
-          if (command === "music_library") return { files, games: { game: "Звёздный маршрут" }, bytes: 12800000, folder: "fixture" };
-          if (command === "music_preview") {
-            if (args.action?.type === "play") preview = {
-              owner: args.owner!, file: args.action.file, phase: "playing", positionMs: args.action.startMs ?? 0,
-              durationMs: 181000, seekable: true,
-            };
-            if (preview && args.action?.type === "seek") preview.positionMs = args.action.positionMs ?? 0;
-            if (args.action?.type === "stop") preview = null;
-            return;
+          if (command === "soundtrack_album") return args.source === "ostdb" ? { album: official, tracks: [] } : { album: archive, tracks };
+          if (command === "music_library") return { files: [], games: { route: "Маршрут" }, bytes: 0, folder: "fixture" };
+          if (command === "audio_status") return { playing: true, track: null, error: null, preview };
+          if (command === "soundtrack_stop_preview") { preview = null; return; }
+          if (command === "soundtrack_preview") {
+            preview = { owner: args.request!.owner, file: "temporary", phase: "playing", positionMs: 0, durationMs: 181000, seekable: true };
+            return preview.file;
           }
+          if (command === "music_preview" && preview && args.action?.type === "seek") preview.positionMs = args.action.positionMs ?? 0;
+          if (command === "soundtrack_download") {
+            chosen = args.files ?? [];
+            const cancelled = await new Promise<boolean>(resolve => { release = resolve; });
+            release = undefined;
+            return chosen.map(id => ({ id, track: cancelled ? null : { file: "a".repeat(32) + ".flac", title: "Первый свет", provider: "archive", start: 0 },
+              error: cancelled ? "Операция отменена." : null }));
+          }
+          if (command === "soundtrack_progress") return chosen.map(id => ({ id, phase: "downloading", received: 9500000, total: 19000000 }));
+          if (command === "soundtrack_cancel") { release?.(true); return; }
+          if (command === "test_download") { release?.(false); return; }
+          if (command === "test_chosen") return chosen;
           if (command === "test_saved") return saved;
-          if (command === "test_block_search") { failSearch = true; return; }
+          if (command === "test_fail_archive") { failArchive = true; return; }
           return null;
         },
       },
@@ -68,22 +78,23 @@ test("the soundtrack browser combines albums, previews an imported track and sav
   });
 
   await page.goto("/");
+  const invoke = (command: string) => page.evaluate(command => window.__TAURI_INTERNALS__.invoke(command), command);
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
-  await page.getByRole("button", { name: "Найти в KHInsider" }).click();
+  await page.getByRole("button", { name: "Найти саундтрек" }).click();
   const dialog = page.getByRole("dialog", { name: "Браузер саундтреков" });
-  await dialog.getByRole("textbox", { name: "Поиск саундтреков" }).fill("Долина");
+  await dialog.getByRole("textbox", { name: "Поиск саундтреков" }).fill("Маршрут");
   await dialog.getByRole("button", { name: "Найти", exact: true }).click();
-  await dialog.getByRole("button", { name: /Долина в сумерках/ }).click();
-  await dialog.getByRole("checkbox", { name: "Выбрать Первый свет" }).check();
-  await dialog.getByRole("button", { name: "К альбомам" }).click();
-  await dialog.getByRole("button", { name: /Далёкие звёзды/ }).click();
-  await dialog.getByRole("checkbox", { name: "Выбрать Дальний сигнал" }).check();
-  await expect(dialog.getByText(/Выбрано · 2/)).toBeVisible();
-  if (process.env.LUMORA_CAPTURE === "soundtrack") {
-    await dialog.screenshot({ path: "docs/screenshots/soundtrack-catalog.jpg", quality: 90 });
+  await expect(dialog.getByText("Data from OSTDB (ostdb.net)")).toBeVisible();
+  if (process.env.LUMORA_CAPTURE === "providers") {
+    await dialog.screenshot({ path: "docs/screenshots/providers-desktop.jpg", quality: 90 });
   }
-
-  await dialog.getByRole("combobox", { name: "Музыкальный провайдер" }).selectOption("local");
+  await dialog.getByRole("button", { name: /Далёкие звёзды/ }).click();
+  await expect(dialog.getByRole("button", { name: "Найти аудиофайлы" })).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: "Spotify", exact: true })).toBeEnabled();
+  await dialog.getByRole("button", { name: "К результатам" }).click();
+  await dialog.getByRole("button", { name: /Долина в сумерках/ }).click();
+  await expect(dialog.getByRole("button", { name: "Прослушать Тихая орбита" })).toBeDisabled();
+  await dialog.getByRole("combobox", { name: "Формат Первый свет" }).selectOption(JSON.stringify(["dusk", "First.flac"]));
   await dialog.getByRole("button", { name: "Прослушать Первый свет" }).click();
   const seek = dialog.getByRole("slider", { name: "Позиция предпрослушивания" });
   await expect(seek).toBeEnabled();
@@ -93,31 +104,38 @@ test("the soundtrack browser combines albums, previews an imported track and sav
   });
   await expect(dialog.getByText("0:12", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Начинать отсюда" }).click();
-  await expect(dialog.getByText(/Выбрано · 2/)).toBeVisible();
-  if (process.env.LUMORA_CAPTURE === "soundtrack") {
-    await dialog.screenshot({ path: "docs/screenshots/soundtrack-library.jpg", quality: 90 });
-  }
-  await dialog.getByRole("button", { name: "Добавить выбранные" }).click();
-  await expect(dialog.getByText("Композиции добавлены в плейлист.")).toBeVisible();
-  const saved = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("test_saved"));
-  expect(saved).toMatchObject({ playlist: { tracks: [
-    { title: "Первый свет", start: 12 }, { title: "Дальний сигнал", start: 0 },
-  ] } });
-  await dialog.getByRole("button", { name: "Закрыть", exact: true }).click();
-  await expect.poll(() => page.evaluate(async () => {
-    const result = await window.__TAURI_INTERNALS__.invoke("audio_status") as { preview: unknown };
-    return result.preview;
-  })).toBeNull();
 
-  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("test_block_search"));
-  await page.getByRole("button", { name: "Найти в KHInsider" }).click();
-  await dialog.getByRole("textbox", { name: "Поиск саундтреков" }).fill("Долина");
+  const download = dialog.getByRole("button", { name: "Скачать и добавить" });
+  await download.click();
+  await expect(dialog.getByRole("progressbar", { name: "Загрузка Первый свет" })).toBeVisible();
+  expect(await invoke("test_chosen")).toEqual([{ item: "dusk", file: "First.flac" }]);
+  await page.keyboard.press("F10");
+  await expect(page.locator(".gamepad-mode").getByRole("dialog", { name: "Браузер саундтреков" })).toBeVisible();
+  await expect(dialog.getByRole("checkbox", { name: "Выбрать Первый свет" })).toBeChecked();
+  if (process.env.LUMORA_CAPTURE === "providers") {
+    await page.locator(".gamepad-mode").screenshot({ path: "docs/screenshots/providers-gamepad.jpg", quality: 90 });
+  }
+  await dialog.getByRole("button", { name: "Отменить загрузку" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText(/Операция отменена/);
+  await download.click();
+  await expect(dialog.getByRole("progressbar", { name: "Загрузка Первый свет" })).toBeVisible();
+  await invoke("test_download");
+  await expect(dialog.getByText("Добавлено в плейлист · 1")).toBeVisible();
+  expect(await invoke("test_saved")).toMatchObject({ playlist: { tracks: [{ title: "Первый свет", start: 12, provider: "archive" }] } });
+  const destination = dialog.getByRole("combobox", { name: "Куда добавить композиции" });
+  await destination.focus();
+  await page.keyboard.press("Enter");
+  const picker = page.getByRole("dialog", { name: "Куда добавить композиции" });
+  await expect(picker).toBeVisible();
+  await picker.getByRole("button", { name: "Маршрут", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(destination).toBeFocused();
+  await expect(destination).toHaveValue("route");
+  await invoke("test_fail_archive");
   await dialog.getByRole("button", { name: "Найти", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toHaveText(/проверку Cloudflare/);
-  await expect(dialog.getByRole("button", { name: "Открыть на KHInsider" })).toBeEnabled();
-  await dialog.getByRole("button", { name: "Открыть сохранённую страницу альбома" }).click();
-  await dialog.getByRole("textbox", { name: "Ссылка на альбом KHInsider" }).fill(
-    "https://downloads.khinsider.com/game-soundtracks/album/dusk");
-  await dialog.getByRole("button", { name: "Выбрать HTML" }).click();
-  await expect(dialog.getByRole("heading", { name: "Долина в сумерках" })).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveText(/Не удалось подключиться к Internet Archive/);
+  await expect(dialog.getByRole("button", { name: /Далёкие звёзды/ })).toBeVisible();
+  await dialog.getByRole("button", { name: "Закрыть", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
 });

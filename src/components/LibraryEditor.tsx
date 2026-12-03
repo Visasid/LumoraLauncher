@@ -37,7 +37,7 @@ export function EditorDialog({
       style={style}
       ref={ref}
       aria-label={name}
-      onCancel={close}
+      onCancel={event => { event.preventDefault(); close(); }}
     >
       <button
         className="dialog-close icon"
