@@ -46,6 +46,8 @@ test.beforeEach(async ({ page }) => {
             listeners.set(args.event, args.handler);
             return args.handler;
           }
+          if (command === "update_info") return { version: "0.2.1-beta.1", commit: null, buildDate: null, releases: null };
+          if (command === "update_resume") return null;
           if (command === "bootstrap") return { games, settings, selectedId: game.id, artwork: {}, appearance: {},
             library: { entries: { [game.id]: { kind: "exe", target: "fixture.exe", title: game.title, arguments: [],
               directory: "", trackingPath: "", genre: game.genre, description: "" } }, collections: [],
