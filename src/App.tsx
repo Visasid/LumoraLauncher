@@ -58,7 +58,7 @@ import { ArtworkSettings } from "./components/ArtworkSettings";
 import { ArtImage } from "./components/ArtImage";
 import { AchievementSettings } from "./components/AchievementSettings";
 import { AchievementPanel } from "./components/AchievementPanel";
-import { AchievementStatistics, AchievementToast, AchievementWidget } from "./components/AchievementWidgets";
+import { AchievementToast, AchievementWidget } from "./components/AchievementWidgets";
 import { LaunchSettings, LaunchView, SessionRecap } from "./components/LaunchView";
 import { GlassRefraction, GlassSettings } from "./components/GlassSettings";
 import { glassProperties, useGlassLight, useGlassPointer } from "./lib/glass";
@@ -103,6 +103,7 @@ type Overlay = "art" | "details" | null;
 const motionPreference = "(prefers-reduced-motion: reduce)";
 const compareTitles = new Intl.Collator("ru", { numeric: true, sensitivity: "base" }).compare;
 const MusicSettings = lazy(() => import("./components/MusicSettings").then(module => ({ default: module.MusicSettings })));
+const StatsView = lazy(() => import("./components/StatsView").then(module => ({ default: module.StatsView })));
 const GameMusic = lazy(() => import("./components/MusicSettings").then(module => ({ default: module.GameMusic })));
 function playStartup() {
   if (desktop) {
@@ -995,12 +996,22 @@ export function App() {
             </div>
           )}
         </SettingsView>
+      ) : page === "stats" ? (
+        <Suspense fallback={<section className="page" role="status">Загружаем статистику…</section>}>
+          <StatsView games={data.games} library={data.library} artwork={data.artwork} selected={game}
+            accent={options.accent ?? (settings.adaptiveColors ? derivedAccent ?? game.accent : "#c4b5fd")}
+            overview={shownAchievements} native={canManage} revision={activityRevision} achievementRevision={achievementRevision}
+            smooth={smooth} inert={Boolean(scene)} recap={canManage ? lifecycle.showRecap : undefined} openAward={openAchievements}
+            open={(g) => {
+              select(g.id);
+              if (hidden.has(g.id)) setOverlay("details");
+              else navigate("home");
+            }} />
+        </Suspense>
       ) : (
         <Browse
           section={page}
           achievements={shownAchievements}
-          achievementStats={shownAchievements && page === "stats" && <AchievementStatistics
-            overview={shownAchievements} games={data.games} revision={achievementRevision} open={openAchievements} />}
           artwork={data.artwork}
           coverMotion={coverMotion}
           selectedId={data.selectedId}
@@ -1017,7 +1028,6 @@ export function App() {
           actions={context}
           favorite={favorite}
           library={data.library}
-          recap={canManage ? lifecycle.showRecap : undefined}
           inert={Boolean(scene)}
           smooth={smooth}
           manage={canManage}

@@ -6,5 +6,6 @@ import "./styles/glass.css";
 import "./styles/soundtrack.css";
 import "./styles/gamepad.css";
 import "./styles/update.css";
+import "./styles/statistics.css";
 
 createRoot(document.getElementById("root")!).render(<App />);

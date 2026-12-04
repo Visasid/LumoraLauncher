@@ -48,6 +48,11 @@ test.beforeEach(async ({ page }) => {
           }
           if (command === "update_info") return { version: "0.2.1-beta.1", commit: null, buildDate: null, releases: null };
           if (command === "update_resume") return null;
+          if (command === "statistics_origin") return Date.parse(session.startedAt.replace(" ", "T") + "Z") / 1000;
+          if (command === "statistics_history") return { entries: [{
+            id: session.id, gameId: game.id, start: Date.parse(session.startedAt.replace(" ", "T") + "Z") / 1000,
+            seconds: session.seconds, status: session.status, awardCount: awardsLoaded ? 1 : 0, canRecap: true,
+          }], next: null };
           if (command === "bootstrap") return { games, settings, selectedId: game.id, artwork: {}, appearance: {},
             library: { entries: { [game.id]: { kind: "exe", target: "fixture.exe", title: game.title, arguments: [],
               directory: "", trackingPath: "", genre: game.genre, description: "" } }, collections: [],
@@ -188,7 +193,9 @@ test("the original title flies to the center then returns after process exit", a
   ]));
   await recap.getByRole("button", { name: "Закрыть итоги" }).click();
   await page.getByRole("button", { name: "Статистика", exact: true }).click();
-  await page.getByRole("button", { name: "Итоги", exact: true }).click();
+  await page.getByRole("combobox", { name: "Период", exact: true }).selectOption("all");
+  await page.getByRole("button", { name: "История", exact: true }).click();
+  await page.getByRole("button", { name: "Итоги сессии Кристальный рубеж", exact: true }).click();
   await expect(recap.getByText("Последний кристалл")).toBeVisible();
 });
 

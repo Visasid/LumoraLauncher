@@ -1,9 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import type { CSSProperties, MouseEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpRight,
-  Clock3,
   FolderHeart,
   Heart,
   LibraryBig,
@@ -11,10 +10,8 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { appDate, playTime } from "../lib/platform";
-import type { Collection, Game, Library, Session } from "../lib/platform";
+import type { Collection, Game, Library } from "../lib/platform";
 import type { Settings } from "../lib/platform";
-import { gameLaunch } from "../lib/gameLaunch";
 import { artUrl } from "../lib/artwork";
 import type { ArtworkIndex } from "../lib/artwork";
 import { ArtImage } from "./ArtImage";
@@ -22,7 +19,7 @@ import { complete, percent } from "../lib/achievements";
 import type { Overview } from "../lib/achievements";
 
 interface Props {
-  section: "library" | "collections" | "stats";
+  section: "library" | "collections";
   artwork: ArtworkIndex;
   selectedId: string;
   coverMotion: Settings["coverMotion"];
@@ -40,8 +37,6 @@ interface Props {
   removeCollection: (c: Collection) => void;
   actions: (g: Game, e: MouseEvent) => void;
   achievements?: Overview;
-  achievementStats?: ReactNode;
-  recap?: (id: number) => void;
   inert?: boolean;
 }
 
@@ -64,8 +59,6 @@ export function Browse({
   removeCollection,
   actions,
   achievements,
-  achievementStats,
-  recap,
   inert,
 }: Props) {
   const [collectionId, setCollectionId] = useState("");
@@ -76,10 +69,6 @@ export function Browse({
   const [achievementFilter, setAchievementFilter] = useState("any");
   const [layout, setLayout] = useState("poster");
   const [scale, setScale] = useState(100);
-  const [older, setOlder] = useState<Session[]>([]);
-  const [historyDone, setHistoryDone] = useState(false);
-  const [historyBusy, setHistoryBusy] = useState(false);
-  const [historyError, setHistoryError] = useState("");
   const page = useRef<HTMLElement>(null);
   const collection = section === "collections";
   const selected = library.collections.find((c) => c.id === collectionId);
@@ -187,80 +176,6 @@ export function Browse({
     scale,
     layout,
   ]);
-
-  if (section === "stats") {
-    const known = new Set(library.sessions.map(session => session.id));
-    const history = [...library.sessions, ...older.filter(session => !known.has(session.id))];
-    async function loadOlder() {
-      const last = history.at(-1);
-      if (!last || historyBusy) return;
-      setHistoryBusy(true);
-      setHistoryError("");
-      try {
-        const result = await gameLaunch.history(last.id);
-        setOlder(items => [...items, ...result]);
-        setHistoryDone(result.length < 100);
-      } catch (problem) {
-        setHistoryError(String(problem));
-      } finally {
-        setHistoryBusy(false);
-      }
-    }
-    return (
-      <section key="stats" className="page" inert={inert}>
-        <p className="eyebrow">
-          <Clock3 /> Игровая активность
-        </p>
-        <h1>Статистика</h1>
-        <div className="stats-grid">
-          {[
-            ["Общее время", playTime(library.totalSeconds)],
-            ["Игровые сессии", library.sessionCount],
-            ["Игры в библиотеке", games.length],
-          ].map(([label, value]) => (
-            <div className="stat" key={label}>
-              <small>{label}</small>
-              <strong>{value}</strong>
-            </div>
-          ))}
-        </div>
-        <h2>История запусков</h2>
-        {history.length ? (
-          <div className="session-list" data-recaps={Boolean(recap)}>
-            {history.map((s) => (
-              <div key={s.id} className="session-row">
-                <strong>
-                  {games.find((g) => g.id === s.gameId)?.title ??
-                    "Удалённая игра"}
-                </strong>
-                <time>{appDate(s.startedAt)}</time>
-                <span>
-                  {s.status === "active"
-                    ? s.seen === false ? "Ожидание процесса" : "В процессе"
-                    : s.status === "interrupted"
-                      ? "Прервана"
-                      : "Завершена"}
-                </span>
-                <b>{playTime(s.seconds)}</b>
-                {recap && s.endedAt && <button className="secondary" onClick={() => recap(s.id)}>Итоги</button>}
-              </div>
-            ))}
-            {recap && !historyDone && library.sessions.length >= 100 && (
-              <button className="secondary" disabled={historyBusy} onClick={() => void loadOlder()}>Показать более ранние сессии</button>
-            )}
-            {historyError && <p role="alert">{historyError}</p>}
-          </div>
-        ) : (
-          <div className="empty">
-            <Clock3 />
-            <h3>Сессий пока нет</h3>
-            <p>Запустите добавленную игру, чтобы начать учёт времени.</p>
-          </div>
-        )}
-        {achievementStats}
-      </section>
-    );
-  }
 
   return (
     <section className="page" key={section} ref={page} inert={inert}>

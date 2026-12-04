@@ -22,6 +22,7 @@ mod soundtrack_library;
 mod soundtrack_transfer;
 mod steam_originals;
 mod steamgrid;
+mod statistics;
 #[cfg(windows)]
 mod update;
 mod windows_startup;
@@ -265,6 +266,10 @@ pub fn run() {
             game_launch::pending_recaps,
             game_launch::dismiss_recap,
             game_launch::session_history,
+            statistics::statistics_origin,
+            statistics::statistics_activity,
+            statistics::statistics_history,
+            statistics::statistics_earned,
             library_commands::read_game_file,
             library_commands::pick_library_path,
             library_commands::transfer_library,
