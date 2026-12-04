@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Gamepad2, Play, Settings2, Trophy, X } from "lucide-react";
+import { AlertCircle, Gamepad2, House, Play, Settings2, Trophy, X } from "lucide-react";
 import { motion } from "motion/react";
 import { appDate, playTime } from "../lib/platform";
 import type { Game, Startup } from "../lib/platform";
@@ -21,9 +21,10 @@ interface StatusProps {
   retry: () => void;
   edit: () => void;
   close: () => void;
+  home: () => void;
 }
 
-export function LaunchView({ status, game, logo, mode, centeredLogo, indicator, cancel, retry, edit, close }: StatusProps) {
+export function LaunchView({ status, game, logo, mode, centeredLogo, indicator, cancel, retry, edit, close, home }: StatusProps) {
   const [broken, setBroken] = useState("");
   const failed = status.phase === "failed";
   const waiting = status.phase === "launching" || status.phase === "waitingForProcess";
@@ -47,6 +48,11 @@ export function LaunchView({ status, game, logo, mode, centeredLogo, indicator, 
         </div>}
         {status.phase === "waitingForProcess" &&
           <button className="secondary" onClick={cancel}>Отменить ожидание</button>}
+        {status.phase === "running" && (
+          <button className="secondary launch-home" data-pad-initial onClick={home}>
+            <House /> На главную
+          </button>
+        )}
       </div>
     );
   }

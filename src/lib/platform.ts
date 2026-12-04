@@ -79,6 +79,7 @@ type Change =
   | { type: "gameFlags"; id: string; pinned: boolean; hidden: boolean }
   | { type: "saveGame"; id?: string; game: GameInput }
   | { type: "removeGame"; id: string }
+  | { type: "setPlaytime"; id: string; seconds: number }
   | { type: "saveCollection"; id?: string; name: string; gameIds: string[] }
   | { type: "removeCollection"; id: string };
 export async function changeLibrary(change: Change) {

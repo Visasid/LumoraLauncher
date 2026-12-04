@@ -322,8 +322,14 @@ impl Database {
         let mut statement = self
             .connection
             .prepare(
-                "SELECT game_id,sum(duration_seconds),count(*),max(started_at) FROM sessions
-            WHERE duration_seconds>=?1 GROUP BY game_id",
+                "WITH tracked AS (
+                    SELECT game_id, sum(duration_seconds) AS seconds, count(*) AS sessions, max(started_at) AS last_played
+                    FROM sessions WHERE duration_seconds>=?1 GROUP BY game_id
+                )
+                SELECT g.id, max(0, coalesce(t.seconds, 0) + g.playtime_adjustment_seconds),
+                    coalesce(t.sessions, 0), coalesce(t.last_played, '')
+                FROM games g LEFT JOIN tracked t ON t.game_id=g.id
+                WHERE t.sessions IS NOT NULL OR g.playtime_adjustment_seconds <> 0",
             )
             .map_err(text_error)?;
         let totals: BTreeMap<String, GameTotals> = statement
@@ -385,6 +391,20 @@ impl Database {
             hidden,
             pinned,
         })
+    }
+
+    pub fn set_playtime(&self, id: &str, seconds: i64) -> Result<()> {
+        if !(0..360_000_000).contains(&seconds) {
+            return Err("Укажите наигранное время от 0 до 99 999 часов 59 минут.".into());
+        }
+        let changed = self.connection.execute(
+            "UPDATE games SET playtime_adjustment_seconds=?2-coalesce((
+                SELECT sum(duration_seconds) FROM sessions WHERE game_id=?1 AND duration_seconds>=?3
+            ),0) WHERE id=?1",
+            params![id, seconds, MIN_SESSION_SECONDS],
+        ).map_err(text_error)?;
+        if changed == 0 { return Err("Игра не найдена.".into()); }
+        Ok(())
     }
 
     pub fn save_game(&self, id: Option<String>, input: GameInput) -> Result<String> {

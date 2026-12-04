@@ -22,6 +22,10 @@ pub enum Change {
     RemoveGame {
         id: String,
     },
+    SetPlaytime {
+        id: String,
+        seconds: i64,
+    },
     SaveCollection {
         id: Option<String>,
         name: String,
@@ -57,6 +61,7 @@ pub async fn change_library(
                 db.select_game(&key)?;
             }
             Change::RemoveGame { id } => db.remove_game(&id)?,
+            Change::SetPlaytime { id, seconds } => db.set_playtime(&id, seconds)?,
             Change::SaveCollection { id, name, game_ids } => {
                 db.save_collection(id, name, game_ids)?
             }

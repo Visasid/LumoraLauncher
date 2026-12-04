@@ -34,6 +34,7 @@ export function useGameLaunch({
   achievementRevision, refresh, setExternalLaunch, error,
 }: Options) {
   const [operation, setOperation] = useState<Operation>();
+  const [dismissedSession, setDismissedSession] = useState<number>();
   const current = useRef<Operation>(undefined);
   const [focused, setFocused] = useState(() => document.hasFocus());
   const [pending, setPending] = useState<number[]>([]);
@@ -44,6 +45,7 @@ export function useGameLaunch({
   const phase = operation?.status.phase ?? "idle";
   const waiting = phase === "launching" || phase === "waitingForProcess";
   const sessionId = operation && "sessionId" in operation.status ? operation.status.sessionId : undefined;
+  const sceneDismissed = sessionId !== undefined && sessionId === dismissedSession;
   const mode: Startup = smooth ? operation?.mode ?? preferences.mode : "off";
 
   const apply = useCallback((request: Operation, status: Phase) => {
@@ -146,7 +148,7 @@ export function useGameLaunch({
       current.current = undefined;
       setOperation(undefined);
       if (preferences.returnSound) void audio.cue("gameReturn", preferences.returnVolume).catch(() => {});
-      if (!obstructed && mode !== "off" && preferences.animateReturn && page === "home"
+      if (!sceneDismissed && !obstructed && mode !== "off" && preferences.animateReturn && page === "home"
         && operation.page === page && operation.game.id === selected) {
         setExit({ id, game: operation.game.id, mode, stage: "prepare", counted });
         return;
@@ -157,7 +159,7 @@ export function useGameLaunch({
     else acknowledge(id);
   }, [acknowledge, boot, enabled, exit, focused, foreground, mode, obstructed, operation, page, pending,
     phase, preferences.animateReturn, preferences.returnSound, preferences.showRecaps, preferences.returnVolume,
-    recapTarget, selected, sessionId, showRecap, waiting]);
+    recapTarget, sceneDismissed, selected, sessionId, showRecap, waiting]);
 
   useEffect(() => {
     if (!exit) return;
@@ -214,6 +216,7 @@ export function useGameLaunch({
     }
   }
 
-  return { operation, phase, waiting, mode, exit, begin, cancel, clearStatus,
+  return { operation, phase, waiting, mode, exit, begin, cancel, clearStatus, sceneDismissed,
+    dismissScene: () => { if (phase === "running") setDismissedSession(sessionId); },
     recap, showRecap, dismissRecap, autoRecap: recapTarget?.automatic === true };
 }

@@ -301,10 +301,10 @@ fn recap(db: &Database, id: i64) -> Result<Recap> {
         .connection
         .query_row(
             "SELECT s.game_id,s.ended_at,s.duration_seconds,
-        (SELECT coalesce(sum(prior.duration_seconds),0) FROM sessions prior
-        WHERE prior.game_id=s.game_id AND prior.id<=s.id AND prior.status<>'active' AND prior.duration_seconds>=?2),
+        max(0,g.playtime_adjustment_seconds+(SELECT coalesce(sum(prior.duration_seconds),0) FROM sessions prior
+        WHERE prior.game_id=s.game_id AND prior.id<=s.id AND prior.status<>'active' AND prior.duration_seconds>=?2)),
         r.account,r.steam_app,CASE WHEN r.session_id IS NULL THEN NULL ELSE r.earned_before END
-        FROM sessions s LEFT JOIN session_recaps r ON r.session_id=s.id
+        FROM sessions s JOIN games g ON g.id=s.game_id LEFT JOIN session_recaps r ON r.session_id=s.id
         WHERE s.id=?1 AND s.status<>'active' AND s.ended_at IS NOT NULL AND s.duration_seconds>=?2",
             [id, MIN_SESSION_SECONDS],
             |r| {

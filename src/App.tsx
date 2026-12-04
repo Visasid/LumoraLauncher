@@ -12,6 +12,7 @@ import {
   BarChart3,
   Check,
   CircleHelp,
+  Clock3,
   Expand,
   Eye,
   EyeOff,
@@ -72,6 +73,7 @@ import {
   CollectionEditor,
   EditorDialog,
   GameEditor,
+  PlaytimeEditor,
 } from "./components/LibraryEditor";
 import {
   changeLibrary,
@@ -112,6 +114,7 @@ function playStartup() {
   void sound.play().catch(() => {});
 }
 export function App() {
+  const [playtimeGame, setPlaytimeGame] = useState<Game | null>(null);
   const [data, setData] = useState(demo);
   const [ready, setReady] = useState(false);
   const [boot, setBoot] = useState(!sessionStorage.getItem("lumora.boot"));
@@ -228,12 +231,13 @@ export function App() {
   }, []);
   const lifecycle = useGameLaunch({
     enabled: canManage, foreground, boot, page, selected: game.id, smooth,
-    obstructed: Boolean(overlay || editor || collectionEditor || confirm || artId || achievementId || padEdit),
+    obstructed: Boolean(overlay || editor || playtimeGame || collectionEditor || confirm || artId || achievementId || padEdit),
     preferences: settings.gameLaunch, activityRevision, achievementRevision,
     refresh: refreshActivity, setExternalLaunch, error: setError,
   });
   const launchId = lifecycle.waiting ? lifecycle.operation?.game.id : undefined;
-  const holdLaunch = lifecycle.waiting || lifecycle.phase === "running" || lifecycle.phase === "returning";
+  const gameInProgress = lifecycle.phase === "running" || lifecycle.phase === "returning";
+  const holdLaunch = lifecycle.waiting || gameInProgress && !lifecycle.sceneDismissed && lifecycle.mode !== "off";
   const scene = lifecycle.exit?.stage ?? (holdLaunch && lifecycle.mode !== "off" ? "enter" : undefined);
   const sceneGame = scene === "enter" ? lifecycle.operation?.game : game;
   const sharedLogo = Boolean(sceneGame?.id === game.id && showHero);
@@ -243,7 +247,7 @@ export function App() {
   const sceneMode = lifecycle.exit?.mode ?? lifecycle.mode;
   const coverMotion = reduced || scene ? "off" : settings.coverMotion;
   const audioGame = showHero ? game.id : null;
-  const runningGame = Boolean(holdLaunch || lifecycle.exit || active.size || externalLaunch);
+  const runningGame = Boolean(holdLaunch || gameInProgress || lifecycle.exit || active.size || externalLaunch);
   const update = useLumoraUpdate({ page, gamepad: tv }, runningGame, ready && !boot);
   const [focusUpdate, setFocusUpdate] = useState(false);
   const loadAudio = useCallback(() => {
@@ -609,6 +613,11 @@ export function App() {
     }
   }
 
+  function returnToHome() {
+    lifecycle.dismissScene();
+    navigate("home");
+  }
+
   function padCommand(command: PadCommand) {
     if (!ready) return;
     if (boot) {
@@ -627,7 +636,10 @@ export function App() {
       void lifecycle.cancel();
       return;
     }
-    if (holdLaunch && !lifecycle.waiting) return;
+    if (holdLaunch && !lifecycle.waiting) {
+      if (lifecycle.phase === "running" && (command === "back" || command === "accept")) returnToHome();
+      return;
+    }
     const target = document.activeElement;
     if (command === "up" || command === "down" || command === "left" || command === "right") {
       movePad(host, command, smooth);
@@ -693,9 +705,14 @@ export function App() {
         void lifecycle.cancel();
         return;
       }
+      if (holdLaunch && lifecycle.phase === "running" && e.key === "Escape") {
+        e.preventDefault();
+        returnToHome();
+        return;
+      }
       if (scene) return;
       if (document.querySelector(".soundtrack-browser[open]")) return;
-      if (editor || collectionEditor || confirm || artId || achievementId) return;
+      if (editor || playtimeGame || collectionEditor || confirm || artId || achievementId) return;
       if (boot) {
         if (ready && ["Escape", "Enter", " "].includes(e.key)) {
           e.preventDefault();
@@ -1061,6 +1078,11 @@ export function App() {
               </button>
             )}
             {canManage && (
+              <button onClick={() => { setMenu(null); setPlaytimeGame(currentMenu); }}>
+                <Clock3 /> Наигранное время
+              </button>
+            )}
+            {canManage && (
               <button
                 onClick={() => {
                   setMenu(null);
@@ -1201,6 +1223,15 @@ export function App() {
           }}
         />
       )}
+      {playtimeGame && (
+        <PlaytimeEditor key={playtimeGame.id} game={playtimeGame}
+          seconds={data.library.totals[playtimeGame.id]?.seconds ?? 0}
+          close={() => setPlaytimeGame(null)}
+          save={async seconds => {
+            setData(await changeLibrary({ type: "setPlaytime", id: playtimeGame.id, seconds }));
+            setPlaytimeGame(null);
+          }} />
+      )}
       {artworkGame && (
         <ArtworkStudio
           key={artworkGame.id}
@@ -1298,11 +1329,11 @@ export function App() {
         setFocusUpdate(true);
       }} />}
       <UpdateInstalling update={update} />
-      {lifecycle.operation && (
+      {lifecycle.operation && !lifecycle.sceneDismissed && (
         <LaunchView status={lifecycle.operation.status} game={lifecycle.operation.game}
           logo={artUrl(data.artwork[lifecycle.operation.game.id]?.assets.logo?.file)}
           mode={lifecycle.mode} centeredLogo={sharedLogo} indicator={settings.gameLaunch.indicator}
-          cancel={() => void lifecycle.cancel()} close={lifecycle.clearStatus}
+          cancel={() => void lifecycle.cancel()} close={lifecycle.clearStatus} home={returnToHome}
           retry={() => { if (lifecycle.operation) void launch(lifecycle.operation.game); }}
           edit={() => {
             const id = lifecycle.operation?.game.id;

@@ -52,6 +52,48 @@ export function EditorDialog({
   );
 }
 
+export function PlaytimeEditor({ game, seconds, save, close }: {
+  game: Game; seconds: number; save: (seconds: number) => Promise<void>; close: () => void;
+}) {
+  const [hours, setHours] = useState(String(Math.floor(seconds / 3600)));
+  const [minutes, setMinutes] = useState(String(Math.floor(seconds / 60) % 60));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit() {
+    const wholeHours = Number(hours);
+    const wholeMinutes = Number(minutes);
+    if (!/^\d{1,5}$/.test(hours) || !/^\d{1,2}$/.test(minutes) || wholeMinutes > 59) {
+      setError("Укажите часы целым числом и минуты от 0 до 59.");
+      return;
+    }
+    const unchanged = wholeHours === Math.floor(seconds / 3600) && wholeMinutes === Math.floor(seconds / 60) % 60;
+    setBusy(true);
+    setError("");
+    try {
+      await save(unchanged ? seconds : wholeHours * 3600 + wholeMinutes * 60);
+    } catch (problem) {
+      setError(String(problem));
+      setBusy(false);
+    }
+  }
+
+  return <EditorDialog name="Наигранное время" close={close}>
+    <p>{game.title}</p>
+    <form onSubmit={event => { event.preventDefault(); void submit(); }}>
+      <fieldset disabled={busy}>
+        <div className="editor-fields">
+          <label>Часы<input required inputMode="numeric" maxLength={5} value={hours} onChange={e => setHours(e.target.value)} /></label>
+          <label>Минуты<input required inputMode="numeric" maxLength={2} value={minutes} onChange={e => setMinutes(e.target.value)} /></label>
+        </div>
+        <p>Укажите общее время. Новые сессии будут прибавляться автоматически.</p>
+        {error && <p className="editor-error" role="alert">{error}</p>}
+        <button type="submit" className="primary"><Save /> Сохранить</button>
+      </fieldset>
+    </form>
+  </EditorDialog>;
+}
+
 export function GameEditor({
   initial,
   editing,

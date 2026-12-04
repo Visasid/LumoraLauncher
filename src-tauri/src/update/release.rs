@@ -17,9 +17,11 @@ pub struct Trust {
 
 impl Trust {
     pub fn configured() -> Option<Self> {
-        let repository = option_env!("LUMORA_RELEASE_REPOSITORY")?;
+        let repository = option_env!("LUMORA_RELEASE_REPOSITORY").unwrap_or("Visasid/LumoraLauncher");
         let key = STANDARD
-            .decode(option_env!("LUMORA_UPDATE_PUBLIC_KEY")?)
+            .decode(option_env!("LUMORA_UPDATE_PUBLIC_KEY").unwrap_or(
+                "EJDY8pskI/g0CLets/SnuH/Rw+Qv1rBBdeTJGHjLpZYrDhjcxqj9Os667+sA+0VMXCHUuqNlE2nXbNEySvlaOw==",
+            ))
             .ok()?;
         let (owner, name) = repository.split_once('/')?;
         let valid = |part: &str| {

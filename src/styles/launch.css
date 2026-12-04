@@ -58,6 +58,10 @@
   pointer-events: none;
 }
 .launch-view button { pointer-events: auto; }
+.launch-view .launch-home {
+  position: absolute;
+  bottom: max(9vh, 68px);
+}
 .launch-view .launch-title {
   position: absolute;
   top: 45%;
