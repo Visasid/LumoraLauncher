@@ -49,6 +49,8 @@ import { audio } from "./lib/audio";
 import type { AudioConfig } from "./lib/audio";
 import type { AssignCallback } from "./lib/soundtrack";
 import { SettingsView } from "./components/SettingsView";
+import { AboutLumora, UpdateInstalling, UpdateNotice } from "./components/UpdateView";
+import { updateStartup, useLumoraUpdate } from "./lib/update";
 import { Browse } from "./components/Browse";
 import { ArtworkStudio } from "./components/ArtworkStudio";
 import { ArtworkSettings } from "./components/ArtworkSettings";
@@ -242,6 +244,8 @@ export function App() {
   const coverMotion = reduced || scene ? "off" : settings.coverMotion;
   const audioGame = showHero ? game.id : null;
   const runningGame = Boolean(holdLaunch || lifecycle.exit || active.size || externalLaunch);
+  const update = useLumoraUpdate({ page, gamepad: tv }, runningGame, ready && !boot);
+  const [focusUpdate, setFocusUpdate] = useState(false);
   const loadAudio = useCallback(() => {
     void audio.config().then(value => {
       if (value?.settings && value?.playlist) setSound(value);
@@ -402,9 +406,15 @@ export function App() {
     let active = true;
     async function initialize() {
       try {
+        const updated = await updateStartup();
         const state = await withDeadline(loadLibrary(), 7000);
         if (!active) return;
         setData(state);
+        if (updated) {
+          setPage(updated.resume.page);
+          if (updated.resume.gamepad) await toggleGamepad();
+          await update.confirmStartup(updated);
+        }
         const initial =
           state.games.find((g) => g.id === state.selectedId) ?? state.games[0];
         const recovering = desktop && state.settings.gameLaunch.showRecaps &&
@@ -548,6 +558,7 @@ export function App() {
     save({ kind: "settings", settings: next });
   }
   function navigate(next: Page) {
+    setFocusUpdate(false);
     if (next !== page && canManage && foreground) void audio.cue("page").catch(() => {});
     setPage(next);
     setQuery("");
@@ -914,6 +925,7 @@ export function App() {
             if (settings.startupSound) playStartup();
           }}
         >
+          <AboutLumora update={update} runningGame={runningGame} focus={focusUpdate} />
           <GlassSettings settings={settings} change={changeSettings}
             images={{ current: hero, light: "/art/western.webp", dark: "/art/horror.webp" }}
             accent={options.accent ?? (settings.adaptiveColors ? derivedAccent ?? game.accent : "#c4b5fd")} />
@@ -1281,6 +1293,11 @@ export function App() {
           </button>
         </div>
       )}
+      {!boot && !scene && page !== "settings" && <UpdateNotice update={update} details={() => {
+        navigate("settings");
+        setFocusUpdate(true);
+      }} />}
+      <UpdateInstalling update={update} />
       {lifecycle.operation && (
         <LaunchView status={lifecycle.operation.status} game={lifecycle.operation.game}
           logo={artUrl(data.artwork[lifecycle.operation.game.id]?.assets.logo?.file)}

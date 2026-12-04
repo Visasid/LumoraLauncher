@@ -22,6 +22,8 @@ mod soundtrack_library;
 mod soundtrack_transfer;
 mod steam_originals;
 mod steamgrid;
+#[cfg(windows)]
+mod update;
 mod windows_startup;
 
 use db::{Bootstrap, Database, Settings};
@@ -38,6 +40,8 @@ struct AppState {
     audio: audio_engine::Runtime,
     soundtracks: soundtrack_catalog::Catalog,
     transfers: Arc<soundtrack_transfer::Transfers>,
+    #[cfg(windows)]
+    updates: update::Runtime,
 }
 
 async fn with_database<T: Send + 'static>(
@@ -49,6 +53,10 @@ async fn with_database<T: Send + 'static>(
             .database
             .lock()
             .map_err(|_| "Хранилище временно недоступно.".to_string())?;
+        #[cfg(windows)]
+        if state.updates.installing.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("Lumora готовится к перезапуску.".into());
+        }
         if guard.is_none() {
             std::fs::create_dir_all(&state.directory).map_err(|e| e.to_string())?;
             let db = Database::open(&state.directory.join("lumora.sqlite3"))?;
@@ -110,6 +118,10 @@ async fn save_settings(
 
 pub fn run() {
     #[cfg(windows)]
+    if update::apply_mode() {
+        return;
+    }
+    #[cfg(windows)]
     let _instance = match process::Instance::acquire() {
         Ok(Some(instance)) => instance,
         Ok(None) => return,
@@ -134,6 +146,8 @@ pub fn run() {
                 catalog: steamgrid::Catalog::new().map_err(std::io::Error::other)?,
                 soundtracks: soundtrack_catalog::Catalog::new().map_err(std::io::Error::other)?,
                 transfers: Arc::default(),
+                #[cfg(windows)]
+                updates: update::Runtime::default(),
                 achievements: achievement_commands::Runtime::new()
                     .map_err(std::io::Error::other)?,
                 monitor: Arc::new(Mutex::new(
@@ -150,6 +164,10 @@ pub fn run() {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 let updates = (|| {
                     let database = state.database.lock().ok()?;
+                    #[cfg(windows)]
+                    if state.updates.installing.load(std::sync::atomic::Ordering::Acquire) {
+                        return None;
+                    }
                     let db = database.as_ref()?;
                     state.monitor.lock().ok()?.poll_updates(db, false).ok()
                 })();
@@ -188,6 +206,26 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            update::update_info,
+            #[cfg(windows)]
+            update::update_open,
+            #[cfg(windows)]
+            update::update_check,
+            #[cfg(windows)]
+            update::update_cancel,
+            #[cfg(windows)]
+            update::update_progress,
+            #[cfg(windows)]
+            update::update_download,
+            #[cfg(windows)]
+            update::update_discard,
+            #[cfg(windows)]
+            update::update_resume,
+            #[cfg(windows)]
+            update::update_confirm,
+            #[cfg(windows)]
+            update::update_install,
             bootstrap,
             select_game,
             set_favorite,

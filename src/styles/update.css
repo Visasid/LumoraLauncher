@@ -1,0 +1,122 @@
+.update-about h2 img,
+.update-notice img {
+  width: 1.65rem;
+  height: 1.65rem;
+  flex: none;
+  filter: drop-shadow(0 0 10px #c88aff65);
+}
+.update-build,
+.update-muted,
+.update-status small,
+.update-version span,
+.update-notice p {
+  color: #beb8d2;
+}
+.update-build {
+  margin: .1rem 0 .75rem;
+}
+.update-status {
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+.update-status small {
+  display: block;
+  margin-top: .3rem;
+}
+.update-version {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin: .9rem 0 .5rem;
+}
+.update-notes {
+  border-left: 1px solid #c2abe44d;
+  color: #ded8eb;
+  padding-left: .8rem;
+  overflow-wrap: anywhere;
+}
+.update-notes p,
+.update-notes h4 {
+  margin: .35rem 0;
+}
+.update-notes h4[data-category="added"] { color: #b6e2ce; }
+.update-notes h4[data-category="improved"] { color: #b9c9ff; }
+.update-notes h4[data-category="changed"] { color: #d7c1ff; }
+.update-notes h4[data-category="fixed"] { color: #e3d6ac; }
+.update-notes h4[data-category="removed"] { color: #f0bac7; }
+.update-note-item::before {
+  content: "•";
+  color: var(--accent, #c4b5fd);
+  margin-right: .6rem;
+}
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin: .65rem 0;
+}
+.update-actions .primary {
+  min-width: 0;
+}
+.update-progress {
+  display: grid;
+  align-items: start;
+  gap: .45rem;
+  margin: .9rem 0;
+}
+.update-progress button {
+  justify-self: start;
+}
+.update-progress progress,
+.update-installing progress {
+  width: 100%;
+  accent-color: #bfa4f7;
+}
+.update-history summary {
+  cursor: pointer;
+  padding: .45rem 0;
+}
+.update-history details {
+  padding-left: .85rem;
+}
+.update-notice {
+  top: calc(var(--top-height, 74px) + 16px);
+  bottom: auto;
+  left: auto;
+  right: 1.5rem;
+  max-width: min(27rem, 90vw);
+  align-items: flex-start;
+  transform: none;
+  box-shadow: 0 16px 42px #08050d80;
+}
+.update-notice .update-actions {
+  margin-bottom: 0;
+}
+.gamepad-mode .update-notice {
+  top: 7rem;
+}
+.update-installing {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: .7rem;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 39%, #281744, #0a0814 64%, #05040b);
+}
+.update-installing img {
+  width: min(22vmin, 10rem);
+  filter: drop-shadow(0 0 2rem #bd78ec60);
+}
+.update-installing p {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.update-installing progress {
+  max-width: 18rem;
+}

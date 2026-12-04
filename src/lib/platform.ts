@@ -175,6 +175,10 @@ type Edit =
   | { kind: "favorite"; id: string; favorite: boolean }
   | { kind: "settings"; settings: Settings };
 let writes = Promise.resolve();
+export function flushSettings(): Promise<void> {
+  return writes;
+}
+
 export function persist(edit: Edit): Promise<void> {
   const save = async () => {
     if (desktop) {
