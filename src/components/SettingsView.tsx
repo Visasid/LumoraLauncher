@@ -28,11 +28,13 @@ export function SettingsView({
   settings,
   change,
   replay,
+  about,
   children,
 }: {
   settings: Settings;
   change: (settings: Settings) => void;
   replay: () => void;
+  about: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const [startup, setStartup] = useState<boolean>();
@@ -75,6 +77,7 @@ export function SettingsView({
       </p>
       <h1>Настройки</h1>
       <div className="settings-panels">
+        {about}
         <div className="settings-panel">
           <h2>
             <Monitor /> Интерфейс

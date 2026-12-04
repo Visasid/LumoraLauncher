@@ -936,13 +936,13 @@ export function App() {
         <SettingsView
           settings={settings}
           change={changeSettings}
+          about={<AboutLumora update={update} runningGame={runningGame} focus={focusUpdate} />}
           replay={() => {
             setSkip(false);
             setBoot(true);
             if (settings.startupSound) playStartup();
           }}
         >
-          <AboutLumora update={update} runningGame={runningGame} focus={focusUpdate} />
           <GlassSettings settings={settings} change={changeSettings}
             images={{ current: hero, light: "/art/western.webp", dark: "/art/horror.webp" }}
             accent={options.accent ?? (settings.adaptiveColors ? derivedAccent ?? game.accent : "#c4b5fd")} />

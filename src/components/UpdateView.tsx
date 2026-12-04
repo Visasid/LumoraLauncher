@@ -50,11 +50,16 @@ function Notes({ release }: { release: Release }) {
 
 function UpdateProgress({ update }: { update: LumoraUpdate }) {
   const { progress } = update;
-  if (progress?.phase === "verify") return <p role="status">Проверка целостности файла…</p>;
+  const verifying = progress?.phase === "verify";
+  const measured = !verifying && progress && progress.total > 0 ? progress : undefined;
+  const label = verifying ? "Проверка целостности файла" : "Загрузка обновления";
   return <div className="update-progress">
-    <progress aria-label="Загрузка обновления" max={progress?.total || 1} value={progress?.received} />
-    <span>{progress ? `${size(progress.received)} из ${size(progress.total)} · ${size(progress.bytesPerSecond)}/с` : "Подключение к GitHub…"}</span>
-    <button className="secondary" onClick={() => void update.cancel()}>Отменить загрузку</button>
+    <progress className="update-meter" aria-label={label} max={measured?.total} value={measured?.received} />
+    {measured ? <div className="update-progress-details">
+      <span>{size(measured.received)} из {size(measured.total)} · {size(measured.bytesPerSecond)}/с</span>
+      <strong>{Math.floor(measured.received / measured.total * 100)}%</strong>
+    </div> : <span role="status">{verifying ? "Проверка целостности файла…" : "Подключение к GitHub…"}</span>}
+    {!verifying && <button className="secondary" onClick={() => void update.cancel()}>Отменить загрузку</button>}
   </div>;
 }
 
@@ -150,7 +155,7 @@ export function UpdateInstalling({ update }: { update: LumoraUpdate }) {
     <img src="/brand/symbol.svg" alt="" />
     <strong>{update.build.version} → {update.available?.version}</strong>
     <p><PackageCheck /> Подготовка к установке и перезапуску…</p>
-    <progress aria-label="Подготовка к установке" />
+    <progress className="update-meter" aria-label="Подготовка к установке" />
   </div>;
 }
 

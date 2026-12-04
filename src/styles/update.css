@@ -69,10 +69,63 @@
 .update-progress button {
   justify-self: start;
 }
-.update-progress progress,
-.update-installing progress {
+.update-progress-details {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .3rem .8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.update-progress-details strong {
+  color: var(--accent);
+}
+.update-meter {
+  --meter-track: linear-gradient(180deg, #181326, #39304e);
+  --meter-fill: linear-gradient(90deg, color-mix(in srgb, var(--accent) 68%, #7653c4), #f1e5ff);
+  appearance: none;
   width: 100%;
-  accent-color: #bfa4f7;
+  height: .62rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--meter-track);
+  box-shadow: inset 0 1px 2px #09081080;
+}
+.update-meter::-webkit-progress-bar {
+  background: var(--meter-track);
+  border-radius: inherit;
+}
+.update-meter::-webkit-progress-value {
+  background: var(--meter-fill);
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 #fff8, 0 0 8px #c9a9ff99;
+}
+.update-meter::-moz-progress-bar {
+  background: var(--meter-fill);
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 #fff8, 0 0 8px #c9a9ff99;
+}
+.update-meter:indeterminate,
+.update-meter:indeterminate::-webkit-progress-bar {
+  background:
+    linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 82%, white), transparent) 50% / 30% 100% no-repeat,
+    var(--meter-track);
+}
+.update-meter:indeterminate::-moz-progress-bar {
+  background: transparent;
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .animated .update-meter:indeterminate,
+  .animated .update-meter:indeterminate::-webkit-progress-bar {
+    animation: update-meter-sweep 1.7s ease-in-out infinite alternate;
+  }
+}
+@keyframes update-meter-sweep {
+  from { background-position: 0% 50%, center; }
+  to { background-position: 100% 50%, center; }
 }
 .update-history summary {
   cursor: pointer;
@@ -117,6 +170,6 @@
   align-items: center;
   gap: .5rem;
 }
-.update-installing progress {
+.update-installing .update-meter {
   max-width: 18rem;
 }
