@@ -1,6 +1,6 @@
 [package]
 name = "lumora"
-version = "0.2.1-beta.2"
+version = "0.3.0"
 description = "Lumora — personal gaming platform"
 authors = ["Lumora"]
 edition = "2021"
