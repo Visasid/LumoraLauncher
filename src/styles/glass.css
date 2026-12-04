@@ -24,7 +24,7 @@
     linear-gradient(90deg, #090a13d4, #0a0c178c 29%, transparent 67%),
     linear-gradient(180deg, #0a0d195e 0%, #0a0d1a44 8%, transparent 29%);
 }
-.glass :where(.top, .search, .secondary, .icon, .segmented, .switch, [data-material="clear"]) {
+.glass :where(.top, .pad-hints, .search, .secondary, .icon, .segmented, .switch, [data-material="clear"]) {
   --surface-alpha: var(--glass-clear-alpha);
   --surface-blur: var(--glass-clear-blur);
   --surface-tint: transparent;
@@ -54,7 +54,7 @@
   --surface-reflection: var(--glass-reflection);
   --surface-shade: var(--glass-body-shade);
 }
-.glass[data-glass-style="frosted"] :is(.top, .hero-actions > button, .rail-arrow) {
+.glass[data-glass-style="frosted"] :is(.top, .pad-hints, .hero-actions > button, .rail-arrow) {
   --surface-alpha: var(--glass-frost-alpha);
   --surface-blur: var(--glass-frost-blur);
 }
@@ -62,12 +62,12 @@
   --surface-alpha: max(0.34, var(--glass-clear-alpha));
   --surface-blur: var(--glass-clear-blur);
 }
-.glass[data-glass-style="liquid"] :is(.top, .hero-actions > button, .rail-arrow, .widget:not(.art-widget)) {
+.glass[data-glass-style="liquid"] :is(.top, .pad-hints, .hero-actions > button, .rail-arrow, .widget:not(.art-widget)) {
   --surface-alpha: var(--glass-liquid-alpha);
   --surface-blur: var(--glass-liquid-blur);
   --surface-reflection: var(--glass-reflection);
 }
-.glass :is(.top, .search, .secondary, .icon, .segmented, .switch, .top nav .active, .hero-actions .primary,
+.glass :is(.top, .pad-hints, .search, .secondary, .icon, .segmented, .switch, .top nav .active, .hero-actions .primary,
   .rail-arrow, .widget:not(.art-widget), .settings-panel, .stat, .ach-overview, .ach-binding, .ach-inspect,
   .action-menu, .notice, dialog:not(.panorama)[open], .session-recap, .glass-sample, .soundtrack-browser [data-material]),
 .glass.ach-toast {
@@ -81,14 +81,16 @@
   border-color: color-mix(in srgb, var(--glass-rim-color) calc(var(--glass-rim) * 102%), transparent);
   box-shadow: var(--glass-rim-shadow), 0 4px 16px #0606154a;
 }
-.glass :is(.top, .hero-actions > button, .rail-arrow, .widget:not(.art-widget), .stat,
+.glass :is(.top, .pad-hints, .hero-actions > button, .rail-arrow, .widget:not(.art-widget), .stat,
   .settings-panel, .action-menu, .notice, dialog:not(.panorama)[open], .session-recap, .glass-sample),
 .glass.ach-toast {
   backdrop-filter: blur(var(--surface-blur)) saturate(1.14);
 }
-.glass .top {
+.glass :is(.top, .pad-hints) {
   --surface-shade: var(--glass-top-shade);
   --surface-tint: color-mix(in srgb, var(--glass-tint) 13%, transparent);
+}
+.glass .top {
   border-bottom-color: color-mix(in srgb, var(--glass-rim-color) calc(var(--glass-rim) * 120%), transparent);
 }
 .glass :is(.top nav .active svg, .search svg) { color: color-mix(in srgb, var(--glass-tint) 57%, white); }

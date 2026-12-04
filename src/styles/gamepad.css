@@ -11,10 +11,12 @@
 .gamepad-mode .top .toolbar kbd { display: none; }
 .gamepad-mode .top .search { min-width: 105px; }
 .gamepad-mode :is(.home, .page) { height: calc(100% - var(--tv-top) - var(--tv-bottom)); }
-.gamepad-mode .home { scrollbar-width: thin; }
+.gamepad-mode .home { overflow: clip; }
 .gamepad-mode .home .hero-copy {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 1 0;
+  min-height: 0;
+  container-type: size;
   flex-direction: column;
   justify-content: center;
   order: -1;
@@ -23,13 +25,31 @@
   padding-block: clamp(14px, 2.8vh, 40px);
 }
 .gamepad-mode .home .wordmark {
-  font-size: clamp(54px, min(7.5vw, 11vh), 170px);
+  font-size: clamp(38px, min(7.5vw, 17cqh), 170px);
   line-height: 1;
   overflow-wrap: anywhere;
 }
 .gamepad-mode .home .wordmark:not(:has(.game-logo)) { max-width: 100%; }
-.gamepad-mode .home .game-logo { max-height: clamp(78px, 19vh, 240px); }
-.gamepad-mode .home .hero-desc { margin-block: .85em; max-width: 33em; }
+.gamepad-mode .home .wordmark-content:not(:has(.game-logo)),
+.gamepad-mode .home .hero-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.gamepad-mode .home .wordmark-content:not(:has(.game-logo)) {
+  width: fit-content;
+  -webkit-line-clamp: 2;
+}
+.gamepad-mode .home .hero-copy[data-center-logo="true"] .wordmark-content:not(:has(.game-logo)) {
+  margin-inline: auto;
+}
+.gamepad-mode .home .game-logo { max-height: min(1.55em, 36cqh); }
+.gamepad-mode .home .hero-desc {
+  -webkit-line-clamp: 3;
+  margin-block: .85em;
+  max-width: 33em;
+}
+.gamepad-mode .home :is(.hero-actions, .meta, .dots) { flex-shrink: 0; }
 .gamepad-mode .home .hero-actions { gap: .8em; flex-wrap: wrap; }
 .gamepad-mode .home .hero-actions button { border-radius: 22px; min-height: 2.9em; }
 .gamepad-mode .home .hero-actions .primary { padding-inline: clamp(23px, 4vw, 80px); }
@@ -87,8 +107,11 @@
   z-index: 5;
   min-height: var(--tv-bottom);
   padding: 6px var(--pad);
-  background: linear-gradient(#0d1022ab, #0b0b19f5);
-  border-top: 1px solid #e8deff1e;
+  background: linear-gradient(
+    color-mix(in srgb, var(--accent) 24%, #0d1022e8),
+    color-mix(in srgb, var(--accent) 10%, #0b0b19f5)
+  );
+  border-top: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
   color: #f0ecff;
   font-size: .84em;
 }
@@ -134,5 +157,5 @@
 @media (max-height: 720px) {
   .gamepad-mode .home .genre { display: none; }
   .gamepad-mode .home .hero-copy { padding-block: 10px; }
-  .gamepad-mode .home .hero-desc { font-size: 1em; margin-block: .55em; }
+  .gamepad-mode .home .hero-desc { -webkit-line-clamp: 2; font-size: 1em; margin-block: .55em; }
 }
