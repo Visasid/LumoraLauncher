@@ -261,7 +261,7 @@ fn is_window_covered(launcher: windows::Win32::Foundation::HWND) -> bool {
         Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
         UI::WindowsAndMessaging::{
             GetAncestor, GetShellWindow, GetWindow, GetWindowRect, GetWindowThreadProcessId,
-            IsIconic, IsWindowVisible, GA_ROOTOWNER, GW_HWNDPREV,
+            IsIconic, IsWindowVisible, IsZoomed, GA_ROOTOWNER, GW_HWNDPREV,
         },
     };
 
@@ -299,6 +299,7 @@ fn is_window_covered(launcher: windows::Win32::Foundation::HWND) -> bool {
                 || window == desktop
                 || !IsWindowVisible(window).as_bool()
                 || IsIconic(window).as_bool()
+                || !IsZoomed(window).as_bool()
                 || GetAncestor(window, GA_ROOTOWNER) == launcher
                 || GetWindowThreadProcessId(window, Some(&mut pid)) == 0
                 || pid == std::process::id()
