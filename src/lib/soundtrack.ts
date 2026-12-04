@@ -2,19 +2,17 @@ import { invoke } from "@tauri-apps/api/core";
 import type { AudioConfig, Playlist, Track } from "./audio";
 import type { GameAppearance } from "./appearance";
 
-export type Source = "archive" | "ostdb";
-export type Category = "all" | Source | "local";
+export type Category = "archive" | "local";
 export type Format = "mp3" | "flac" | "ogg" | "wav";
 export const formats: Format[] = ["mp3", "flac", "ogg", "wav"];
-export const sourceNames: Record<Source, string> = { archive: "Internet Archive", ostdb: "OSTDB" };
 export interface ProviderSettings {
-  archive: boolean; ostdb: boolean; previewVolume: number; preferredFormat: Format;
+  archive: boolean; previewVolume: number; preferredFormat: Format;
   parallelDownloads: number; cacheMib: number; autoCleanup: boolean;
 }
 export interface Album {
-  id: string; title: string; url: string; cover: string | null; source: Source;
-  game: string | null; igdbId: number | null; artist: string | null; year: number | null; count: number | null;
-  available: number | null; license: string | null; links: { label: string; url: string }[];
+  id: string; title: string; url: string; cover: string | null;
+  artist: string | null; year: number | null; count: number | null;
+  available: number | null; license: string | null;
 }
 export interface AudioId { item: string; file: string; }
 export const audioKey = (id: AudioId) => JSON.stringify([id.item, id.file]);
@@ -47,10 +45,10 @@ type PreviewAction =
 
 export const music = {
   settings: (value?: ProviderSettings) => invoke<ProviderSettings>("music_provider_settings", { value }),
-  find: (query: string, category: Exclude<Category, "local">, page: number, ticket: string, hint?: string) =>
-    invoke<SearchPage>("soundtrack_find", { request: { query, category, page, ticket, hint } }),
-  album: (source: Source, id: string, ticket: string) => invoke<AlbumPage>("soundtrack_album", { source, id, ticket }),
-  health: (source: Source, ticket: string) => invoke<void>("soundtrack_health", { source, ticket }),
+  find: (query: string, page: number, ticket: string) =>
+    invoke<SearchPage>("soundtrack_find", { request: { query, page, ticket } }),
+  album: (id: string, ticket: string) => invoke<AlbumPage>("soundtrack_album", { id, ticket }),
+  health: (ticket: string) => invoke<void>("soundtrack_health", { ticket }),
   cancel: (ticket: string) => invoke<void>("soundtrack_cancel", { ticket }),
   open: (url: string) => invoke<void>("soundtrack_open", { url }),
   download: (ticket: string, files: AudioId[]) => invoke<Downloaded[]>("soundtrack_download", { ticket, files }),

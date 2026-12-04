@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Album, Song, Variant } from "../src/lib/soundtrack";
 
-test("combines catalogs, previews and saves only the selected format across display modes", async ({ page }) => {
+test("previews and saves the selected Internet Archive format across display modes", async ({ page }) => {
   await page.addInitScript(() => {
     sessionStorage.setItem("lumora.boot", "1");
     const settings = { startup: "off", reducedMotion: true, transitions: false, adaptiveColors: true,
@@ -10,12 +10,8 @@ test("combines catalogs, previews and saves only the selected format across disp
       normalizeVolume: true, uiEnabled: true, uiVolume: 22, startupVolume: 42, fadeMs: 1000,
       pauseMinimized: true, rememberPosition: true }, playlist: { tracks: [], order: "sequence", repeat: true, volume: 100 } };
     const license = "https://creativecommons.org/licenses/by/4.0/";
-    const archive: Album = { id: "dusk", source: "archive", title: "Долина в сумерках", cover: "/art/rpg-cover.webp",
-      url: "https://archive.org/details/dusk", artist: "Lumora", game: null, igdbId: null,
-      year: 2026, count: 2, available: 1, license, links: [] };
-    const official: Album = { ...archive, id: "official", source: "ostdb", title: "Далёкие звёзды",
-      game: "Маршрут", igdbId: 42, cover: null, url: "https://ostdb.net/games/route",
-      license: null, count: null, available: null, links: [{ label: "Spotify", url: "https://open.spotify.com/album/example" }] };
+    const archive: Album = { id: "dusk", title: "Долина в сумерках", cover: "/art/rpg-cover.webp",
+      url: "https://archive.org/details/dusk", artist: "Lumora", year: 2026, count: 2, available: 1, license };
     const mp3: Variant = { id: { item: "dusk", file: "First.mp3" }, format: "mp3", bytes: 3000000, license, restricted: false };
     const tracks: Song[] = [{ id: "First", title: "Первый свет", number: 1, artist: "Lumora", durationMs: 181000,
       variants: [mp3, { ...mp3, id: { ...mp3.id, file: "First.flac" }, format: "flac", bytes: 19000000, license: null }] },
@@ -35,8 +31,8 @@ test("combines catalogs, previews and saves only the selected format across disp
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: "main" } }, transformCallback: () => 1,
         invoke: async (command: string, args: {
-          id?: string; source?: string; owner?: string; value?: unknown; url?: string;
-          files?: typeof chosen; action?: { type: string; positionMs?: number; file?: string }; request?: { owner: string; category: string };
+          owner?: string; value?: unknown; url?: string;
+          files?: typeof chosen; action?: { type: string; positionMs?: number; file?: string }; request?: { owner: string };
         } = {}) => {
           if (command === "bootstrap") return { games: [], selectedId: "", settings, artwork: {}, appearance: {},
             library: { entries: {}, collections: [], sessions: [], totalSeconds: 0, sessionCount: 0, totals: {}, pinned: [], hidden: [] } };
@@ -46,14 +42,13 @@ test("combines catalogs, previews and saves only the selected format across disp
           if (command === "plugin:window|is_fullscreen") return fullscreen;
           if (command === "plugin:window|set_fullscreen") { fullscreen = args.value === true; return; }
           if (command === "plugin:window|is_minimized") return false;
-          if (command === "music_provider_settings") return { archive: true, ostdb: true, previewVolume: 55, preferredFormat: "mp3",
+          if (command === "music_provider_settings") return { archive: true, previewVolume: 55, preferredFormat: "mp3",
             parallelDownloads: 2, cacheMib: 48, autoCleanup: true };
           if (command === "soundtrack_find") {
-            const categories = args.request?.category;
-            return { albums: categories === "ostdb" || failArchive ? [official] : categories === "archive" ? [archive] : [archive, official],
+            return { albums: failArchive ? [] : [archive],
               errors: failArchive ? ["Не удалось подключиться к Internet Archive."] : [], more: false };
           }
-          if (command === "soundtrack_album") return args.source === "ostdb" ? { album: official, tracks: [] } : { album: archive, tracks };
+          if (command === "soundtrack_album") return { album: archive, tracks };
           if (command === "soundtrack_open") { opened = args.url ?? ""; return; }
           if (command === "test_opened") return opened;
           if (command === "audio_pick") {
@@ -100,14 +95,11 @@ test("combines catalogs, previews and saves only the selected format across disp
   const dialog = page.getByRole("dialog", { name: "Браузер саундтреков" });
   await dialog.getByRole("textbox", { name: "Поиск саундтреков" }).fill("Маршрут");
   await dialog.getByRole("button", { name: "Найти", exact: true }).click();
-  await expect(dialog.getByText("Data from OSTDB (ostdb.net)")).toBeVisible();
+  const tabs = dialog.getByRole("group", { name: "Категории саундтреков" });
+  await expect(tabs.getByRole("button")).toHaveText(["Internet Archive", "Локальная библиотека"]);
   if (process.env.LUMORA_CAPTURE === "providers") {
     await dialog.screenshot({ path: "docs/screenshots/providers-desktop.jpg", quality: 90 });
   }
-  await dialog.getByRole("button", { name: /Далёкие звёзды/ }).click();
-  await expect(dialog.getByRole("button", { name: "Найти аудиофайлы" })).toBeEnabled();
-  await expect(dialog.getByRole("button", { name: "Spotify", exact: true })).toBeEnabled();
-  await dialog.getByRole("button", { name: "К результатам" }).click();
   await dialog.getByRole("button", { name: /Долина в сумерках/ }).click();
   await expect(dialog.getByRole("button", { name: "Прослушать Тихая орбита" })).toHaveCount(0);
   await expect(dialog.getByRole("checkbox", { name: "Выбрать Тихая орбита" })).toHaveCount(0);
@@ -162,9 +154,10 @@ test("combines catalogs, previews and saves only the selected format across disp
   await dialog.getByRole("checkbox", { name: "Выбрать Локальная орбита" }).check();
   await expect(dialog.getByRole("button", { name: "Добавить выбранные" })).toBeEnabled();
   await invoke("test_fail_archive");
-  await dialog.getByRole("button", { name: "Все результаты", exact: true }).click();
+  await tabs.getByRole("button", { name: "Internet Archive", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText(/Не удалось подключиться к Internet Archive/);
-  await expect(dialog.getByRole("button", { name: /Далёкие звёзды/ })).toBeVisible();
+  await tabs.getByRole("button", { name: "Локальная библиотека", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Прослушать Локальная орбита" })).toBeVisible();
   await dialog.getByRole("button", { name: "Закрыть", exact: true }).click();
   await expect(dialog).toHaveCount(0);
 });

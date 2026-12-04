@@ -192,7 +192,7 @@
 .stats-rank:hover, .stats-awards-list button:hover, .stats-donut-legend button:hover,
 .stats-donut-legend button[aria-pressed=true] { background: #36304c; }
 .stats-rank[data-completed=true] { border-color: #ddbd7799; box-shadow: inset 0 0 9px #e5ab5424; }
-.stats-rank img, .stats-history-game img { width: 100%; aspect-ratio: 92 / 43; object-fit: cover; border-radius: 6px; }
+.stats-rank img { width: 100%; aspect-ratio: 92 / 43; object-fit: cover; border-radius: 6px; }
 .stats-rank :is(strong, small), .stats-history-game :is(strong, small), .stats-awards-list button :is(strong, small) {
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -278,7 +278,8 @@
   border-bottom: 1px solid #d5c6f123;
 }
 .stats-history-time small { display: block; }
-.stats-history-game { display: grid; grid-template-columns: min(34%, 5em) minmax(0, 1fr); gap: .6em; align-items: center; text-align: left; }
+.stats-history-game { display: grid; grid-template-columns: 2.5em minmax(0, 1fr); gap: .6em; align-items: center; text-align: left; }
+.stats-history-game img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 6px; }
 .stats-history-awards svg { display: inline; vertical-align: middle; width: 1em; color: var(--stats-ink); }
 .stats-history-row > .secondary { justify-self: end; }
 .stats-achievement-progress { display: grid; gap: .5em; }

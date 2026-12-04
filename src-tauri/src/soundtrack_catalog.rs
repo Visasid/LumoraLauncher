@@ -14,54 +14,21 @@ use tauri::State;
 use tokio::sync::{watch, Mutex as AsyncMutex};
 
 const ARCHIVE: &str = "https://archive.org/";
-const OSTDB: &str = "https://ostdb.net/";
 const PAGE_SIZE: u64 = 20;
 const JSON_LIMIT: usize = 4 * 1024 * 1024;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Source {
-    Archive,
-    Ostdb,
-}
-
-impl Source {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Archive => "Internet Archive",
-            Self::Ostdb => "OSTDB",
-        }
-    }
-    fn base(self) -> &'static str {
-        match self {
-            Self::Archive => ARCHIVE,
-            Self::Ostdb => OSTDB,
-        }
-    }
-}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Album {
     pub id: String,
-    pub source: Source,
     pub title: String,
-    pub game: Option<String>,
-    pub igdb_id: Option<u32>,
     pub artist: Option<String>,
     pub year: Option<u16>,
     pub count: Option<usize>,
     pub license: Option<String>,
     pub url: String,
     pub cover: Option<String>,
-    pub links: Vec<ServiceLink>,
     pub available: Option<usize>,
-}
-
-#[derive(Clone, Serialize)]
-pub struct ServiceLink {
-    label: &'static str,
-    url: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -109,15 +76,13 @@ pub struct SearchPage {
 type Replies = HashMap<Url, (Instant, Arc<Value>)>;
 
 struct Endpoint {
-    source: Source,
     cache: Mutex<Replies>,
     next_request: AsyncMutex<Instant>,
 }
 
 impl Endpoint {
-    fn new(source: Source) -> Self {
+    fn new() -> Self {
         Self {
-            source,
             cache: Mutex::default(),
             next_request: AsyncMutex::new(Instant::now()),
         }
@@ -129,7 +94,6 @@ impl Endpoint {
                 return Ok(value.clone());
             }
         }
-        let name = self.source.name();
         let mut next = self.next_request.lock().await;
         if let Some((time, value)) = self.cache.lock().map_err(text_error)?.get(&url) {
             if time.elapsed() < Duration::from_secs(360) {
@@ -139,7 +103,7 @@ impl Endpoint {
         let wait = next.saturating_duration_since(Instant::now());
         if wait > Duration::from_secs(2) {
             return Err(format!(
-                "{name} ограничил частоту запросов. Повторите через {} с.",
+                "Internet Archive ограничил частоту запросов. Повторите через {} с.",
                 wait.as_secs() + 1
             ));
         }
@@ -156,14 +120,14 @@ impl Endpoint {
             {
                 Ok(response) => response,
                 Err(_) if delay.is_zero() => continue,
-                Err(_) => return Err(format!("Не удалось подключиться к {name}.")),
+                Err(_) => return Err(format!("Не удалось подключиться к Internet Archive.")),
             };
             let status = response.status();
             if status == StatusCode::TOO_MANY_REQUESTS {
                 let wait = retry_after(response.headers());
                 *next = Instant::now() + wait;
                 return Err(format!(
-                    "{name} ограничил частоту запросов. Повторите через {} с.",
+                    "Internet Archive ограничил частоту запросов. Повторите через {} с.",
                     wait.as_secs()
                 ));
             }
@@ -171,22 +135,22 @@ impl Endpoint {
                 continue;
             }
             if !status.is_success() {
-                return Err(format!("{name} вернул HTTP {}.", status.as_u16()));
+                return Err(format!("Internet Archive вернул HTTP {}.", status.as_u16()));
             }
             let mut bytes = Vec::new();
             while let Some(chunk) = response
                 .chunk()
                 .await
-                .map_err(|_| format!("{name} не завершил ответ."))?
+                .map_err(|_| format!("Internet Archive не завершил ответ."))?
             {
                 if bytes.len() + chunk.len() > JSON_LIMIT {
-                    return Err(format!("Ответ {name} слишком большой."));
+                    return Err(format!("Ответ Internet Archive слишком большой."));
                 }
                 bytes.extend_from_slice(&chunk);
             }
             let value = Arc::new(
                 serde_json::from_slice(&bytes)
-                    .map_err(|_| format!("{name} вернул неизвестный формат данных."))?,
+                    .map_err(|_| format!("Internet Archive вернул неизвестный формат данных."))?,
             );
             let mut cache = self.cache.lock().map_err(text_error)?;
             if cache.len() >= 12 {
@@ -201,7 +165,7 @@ impl Endpoint {
             cache.insert(url, (Instant::now(), Arc::clone(&value)));
             return Ok(value);
         }
-        Err(format!("{name} временно недоступен."))
+        Err(format!("Internet Archive временно недоступен."))
     }
 }
 
@@ -288,7 +252,6 @@ pub async fn until_cancelled<T>(
 pub struct Catalog {
     pub http: Client,
     archive: Arc<Endpoint>,
-    ostdb: Arc<Endpoint>,
     pub operations: Arc<Operations>,
 }
 
@@ -321,40 +284,22 @@ impl Catalog {
             .map_err(text_error)?;
         Ok(Self {
             http,
-            archive: Arc::new(Endpoint::new(Source::Archive)),
-            ostdb: Arc::new(Endpoint::new(Source::Ostdb)),
+            archive: Arc::new(Endpoint::new()),
             operations: Arc::default(),
         })
     }
 
-    async fn archive_search(
-        &self,
-        query: &str,
-        hints: &[Album],
-        page: u32,
-    ) -> Result<(Vec<Album>, bool)> {
+    async fn archive_search(&self, query: &str, page: u32) -> Result<(Vec<Album>, bool)> {
         let names = query_names(query);
-        let mut criteria: Vec<String> = names
+        let criteria: Vec<String> = names
             .iter()
             .map(|name| format!("(title:\"{name}\" OR subject:\"{name}\")"))
             .collect();
-        for hint in hints.iter().take(2) {
-            let name = words(&hint.title);
-            if !name.is_empty() {
-                criteria.push(format!("title:\"{name}\""));
-            }
-            if let Some(artist) = hint.artist.as_deref() {
-                let artist = words(artist);
-                if !artist.is_empty() {
-                    criteria.push(format!("(creator:\"{artist}\" AND title:\"{}\")", names[0]));
-                }
-            }
-        }
         let query = format!(
             "mediatype:audio AND ({}) AND (soundtrack OR ost OR score OR \"game music\") AND NOT (collection:podcasts OR subject:\"let's play\")",
             criteria.join(" OR ")
         );
-        let mut url = endpoint(Source::Archive, &["advancedsearch.php"])?;
+        let mut url = endpoint(&["advancedsearch.php"])?;
         url.query_pairs_mut()
             .append_pair("q", &query)
             .append_pair("output", "json")
@@ -381,7 +326,7 @@ impl Catalog {
             .filter_map(archive_album)
             .filter(|album| !irrelevant(&album.title))
             .collect();
-        albums.sort_by_key(|album| std::cmp::Reverse(rank(album, &names, hints)));
+        albums.sort_by_key(|album| std::cmp::Reverse(rank(album, &names)));
         Ok((
             albums,
             number(&response["numFound"]).unwrap_or(0) > PAGE_SIZE * u64::from(page),
@@ -392,102 +337,15 @@ impl Catalog {
         if !identifier(id) {
             return Err("Неверный идентификатор Internet Archive.".into());
         }
-        let mut url = endpoint(Source::Archive, &["metadata", id])?;
+        let mut url = endpoint(&["metadata", id])?;
         url.query_pairs_mut().append_pair("extended_err", "1");
         let json = self.archive.json(&self.http, url).await?;
         archive_detail(&json, id)
     }
-
-    async fn ostdb_search(&self, query: &str, page: u32) -> Result<(Vec<Album>, bool)> {
-        if let Some(id) = query
-            .strip_prefix("IGDB:")
-            .and_then(|id| id.trim().parse::<u32>().ok())
-        {
-            if page != 1 {
-                return Ok((vec![], false));
-            }
-            let url = endpoint(
-                Source::Ostdb,
-                &["api", "v1", "games", "igdb", &id.to_string()],
-            )?;
-            let json = self.ostdb.json(&self.http, url).await?;
-            return Ok((ostdb_game(&json)?, false));
-        }
-        let query = query.split('|').next().unwrap_or(query).trim();
-        let mut url = endpoint(Source::Ostdb, &["api", "v1", "soundtracks"])?;
-        url.query_pairs_mut()
-            .append_pair("q", query)
-            .append_pair("limit", &PAGE_SIZE.to_string())
-            .append_pair("page", &page.to_string());
-        let reply = self.ostdb.json(&self.http, url).await?;
-        let data = reply["data"]
-            .as_array()
-            .ok_or("OSTDB изменил формат результатов.")?;
-        let mut albums: Vec<_> = data
-            .iter()
-            .take(PAGE_SIZE as usize)
-            .filter_map(|entry| ostdb_album(entry, None, None))
-            .collect();
-        let needle = words(query).to_lowercase();
-        let exact = |album: &Album| {
-            album
-                .game
-                .as_ref()
-                .is_some_and(|game| words(game).to_lowercase() == needle)
-        };
-        if page == 1 && !albums.iter().any(exact) {
-            if let Ok(matches) = self.ostdb_by_name(query).await {
-                for album in matches {
-                    if !albums.iter().any(|existing| existing.id == album.id) {
-                        albums.push(album);
-                    }
-                }
-            }
-        }
-        albums.sort_by_key(|album| !exact(album));
-        Ok((albums, reply["meta"]["has_next"].as_bool().unwrap_or(false)))
-    }
-
-    async fn ostdb_by_name(&self, query: &str) -> Result<Vec<Album>> {
-        let mut url = endpoint(Source::Ostdb, &["api", "v1", "games"])?;
-        url.query_pairs_mut()
-            .append_pair("q", query)
-            .append_pair("limit", "5");
-        let json = self.ostdb.json(&self.http, url).await?;
-        let needle = words(query).to_lowercase();
-        let game = json["data"].as_array().and_then(|games| {
-            games.iter().find(|value| {
-                string(&value["game_name"])
-                    .is_some_and(|name| words(&name).to_lowercase() == needle)
-            })
-        });
-        let Some(slug) = game
-            .and_then(|game| string(&game["slug"]))
-            .filter(|slug| identifier(slug))
-        else {
-            return Ok(vec![]);
-        };
-        let url = endpoint(Source::Ostdb, &["api", "v1", "games", &slug])?;
-        let reply = self.ostdb.json(&self.http, url).await?;
-        ostdb_game(&reply)
-    }
-
-    async fn ostdb_detail(&self, id: &str) -> Result<AlbumPage> {
-        if uuid::Uuid::parse_str(id).is_err() {
-            return Err("Неверный идентификатор OSTDB.".into());
-        }
-        let url = endpoint(Source::Ostdb, &["api", "v1", "soundtracks", id])?;
-        let json = self.ostdb.json(&self.http, url).await?;
-        Ok(AlbumPage {
-            album: ostdb_album(&json["data"], None, None)
-                .ok_or("OSTDB не вернул метаданные альбома.")?,
-            tracks: vec![],
-        })
-    }
 }
 
-fn endpoint(source: Source, segments: &[&str]) -> Result<Url> {
-    let mut url = Url::parse(source.base()).map_err(text_error)?;
+fn endpoint(segments: &[&str]) -> Result<Url> {
+    let mut url = Url::parse(ARCHIVE).map_err(text_error)?;
     url.path_segments_mut()
         .map_err(|_| "Неверный адрес каталога.")?
         .clear()
@@ -501,7 +359,7 @@ pub fn download_url(id: &AudioId) -> Result<Url> {
     }
     let mut parts = vec!["download", &id.item];
     parts.extend(id.file.split('/'));
-    endpoint(Source::Archive, &parts)
+    endpoint(&parts)
 }
 
 fn words(value: &str) -> String {
@@ -556,26 +414,12 @@ fn irrelevant(title: &str) -> bool {
     .any(|term| title.contains(term))
 }
 
-fn rank(album: &Album, names: &[String], hints: &[Album]) -> u8 {
+fn rank(album: &Album, names: &[String]) -> u8 {
     let title = words(&album.title).to_lowercase();
     let exact = names
         .iter()
         .any(|name| title.contains(&name.to_lowercase()));
-    let matched = hints
-        .iter()
-        .any(|hint| words(&hint.title).to_lowercase() == title);
-    let artist = hints
-        .iter()
-        .filter_map(|hint| hint.artist.as_ref())
-        .any(|artist| {
-            album
-                .artist
-                .as_ref()
-                .is_some_and(|value| value.eq_ignore_ascii_case(artist))
-        });
     u8::from(exact) * 12
-        + u8::from(matched) * 8
-        + u8::from(artist) * 6
         + u8::from(album.license.is_some()) * 2
         + u8::from(album.year.is_some())
         + u8::from(album.artist.is_some())
@@ -654,20 +498,14 @@ fn license(value: &Value) -> Option<String> {
 fn archive_album(value: &Value) -> Option<Album> {
     let id = string(&value["identifier"]).filter(|id| identifier(id))?;
     Some(Album {
-        url: endpoint(Source::Archive, &["details", &id])
-            .ok()?
-            .to_string(),
+        url: endpoint(&["details", &id]).ok()?.to_string(),
         id,
-        source: Source::Archive,
         title: string(&value["title"])?,
-        game: None,
-        igdb_id: None,
         artist: string(&value["creator"]),
         year: year(&value["year"]).or_else(|| year(&value["date"])),
         count: None,
         license: license(&value["licenseurl"]),
         cover: None,
-        links: vec![],
         available: None,
     })
 }
@@ -716,7 +554,8 @@ fn archive_detail(json: &Value, id: &str) -> Result<AlbumPage> {
             .filter(|(_, file)| file["source"] == "original");
         let (key, main) = original.map_or((name, file), |(key, original)| (*key, *original));
         let main_restricted = restricted || flag(&main["private"]) || flag(&main["nodownload"]);
-        let file_restricted = main_restricted || flag(&file["private"]) || flag(&file["nodownload"]);
+        let file_restricted =
+            main_restricted || flag(&file["private"]) || flag(&file["nodownload"]);
         let rights_for =
             |entry: &Value| license(&entry["licenseurl"]).or_else(|| license(&entry["license"]));
         let main_license = rights_for(main);
@@ -822,79 +661,6 @@ fn duration(value: &Value) -> Option<u64> {
     (seconds.is_finite() && seconds > 0.0 && seconds < 86400.0).then_some((seconds * 1000.0) as u64)
 }
 
-fn artists(value: &Value) -> Option<String> {
-    let decoded = value
-        .as_str()
-        .and_then(|value| serde_json::from_str::<Value>(value).ok());
-    if let Some(list) = decoded.as_ref().unwrap_or(value).as_array() {
-        let text = list
-            .iter()
-            .take(5)
-            .filter_map(string)
-            .collect::<Vec<_>>()
-            .join(", ");
-        return (!text.is_empty()).then_some(text);
-    }
-    string(value)
-}
-
-fn ostdb_album(value: &Value, game: Option<&str>, id_from_game: Option<u32>) -> Option<Album> {
-    let id = string(&value["id"]).filter(|id| uuid::Uuid::parse_str(id).is_ok())?;
-    let slug = string(&value["game"]["slug"]).filter(|slug| identifier(slug));
-    let url = if let Some(slug) = slug {
-        endpoint(Source::Ostdb, &["games", &slug]).ok()?.to_string()
-    } else {
-        endpoint(Source::Ostdb, &["api", "v1", "soundtracks", &id])
-            .ok()?
-            .to_string()
-    };
-    let links = [
-        ("Spotify", "spotify", "spotify_url"),
-        ("Apple Music", "apple_music", "apple_music_url"),
-        ("Музыкальные площадки", "album_link", "album_link_url"),
-    ]
-    .iter()
-    .filter_map(|&(label, nested, flat)| {
-        let url = string(&value["streaming"][nested]).or_else(|| string(&value[flat]))?;
-        let url = Url::parse(&url).ok()?;
-        safe_link(&url).then(|| ServiceLink {
-            label,
-            url: url.to_string(),
-        })
-    })
-    .collect();
-    Some(Album {
-        id,
-        source: Source::Ostdb,
-        title: string(&value["album_name"])?,
-        game: string(&value["game"]["name"]).or_else(|| game.map(str::to_owned)),
-        igdb_id: number(&value["game"]["igdb_id"])
-            .and_then(|id| u32::try_from(id).ok())
-            .or(id_from_game),
-        artist: artists(&value["artists"]),
-        year: year(&value["release_date"]).or_else(|| year(&value["release_year"])),
-        count: None,
-        license: None,
-        url,
-        cover: None,
-        links,
-        available: None,
-    })
-}
-
-fn ostdb_game(value: &Value) -> Result<Vec<Album>> {
-    let name = value["data"]["game_name"].as_str();
-    let entries = value["data"]["soundtracks"]
-        .as_array()
-        .ok_or("OSTDB не вернул список альбомов игры.")?;
-    let id = number(&value["data"]["game_igdb_id"]).and_then(|id| u32::try_from(id).ok());
-    Ok(entries
-        .iter()
-        .take(60)
-        .filter_map(|entry| ostdb_album(entry, name, id))
-        .collect())
-}
-
 fn safe_link(url: &Url) -> bool {
     url.scheme() == "https"
         && url.port().is_none()
@@ -902,14 +668,6 @@ fn safe_link(url: &Url) -> bool {
         && url.password().is_none()
         && match url.host_str() {
             Some("archive.org") => url.path() == "/" || url.path().starts_with("/details/"),
-            Some("ostdb.net") => {
-                url.path() == "/"
-                    || url.path().starts_with("/games/")
-                    || url.path().starts_with("/api/v1/soundtracks/")
-            }
-            Some(
-                "open.spotify.com" | "music.apple.com" | "album.link" | "song.link" | "odesli.co",
-            ) => true,
             Some("creativecommons.org") => {
                 url.path().starts_with("/licenses/") || url.path().starts_with("/publicdomain/")
             }
@@ -918,21 +676,11 @@ fn safe_link(url: &Url) -> bool {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Category {
-    All,
-    Archive,
-    Ostdb,
-}
-
-#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchRequest {
     query: String,
     ticket: String,
     page: u32,
-    category: Category,
-    hint: Option<String>,
 }
 
 #[tauri::command]
@@ -954,38 +702,15 @@ pub async fn soundtrack_find(
     until_cancelled(op.stop.clone(), async {
         let prefs = with_database(state.inner().clone(), preferences).await?;
         let mut output = SearchPage::default();
-        let mut hints = vec![];
-        if prefs.ostdb && !matches!(request.category, Category::Archive) {
-            match tokio::time::timeout(Duration::from_secs(8), catalog.ostdb_search(query, page))
-                .await
-            {
-                Ok(Ok((albums, more))) => {
-                    hints = albums;
-                    output.more |= more;
-                }
-                Ok(Err(error)) => output.errors.push(error),
-                Err(_) => output.errors.push("OSTDB не ответил вовремя.".into()),
-            }
-        } else if prefs.ostdb {
-            if let Some(id) = request.hint.as_deref() {
-                if let Ok(detail) = catalog.ostdb_detail(id).await {
-                    hints.push(detail.album);
-                }
-            }
-        }
-        if prefs.archive && !matches!(request.category, Category::Ostdb) {
-            match catalog.archive_search(query, &hints, page).await {
+        if prefs.archive {
+            match catalog.archive_search(query, page).await {
                 Ok((albums, more)) => {
                     output.albums = albums;
-                    output.more |= more;
+                    output.more = more && page < 10;
                 }
                 Err(error) => output.errors.push(error),
             }
         }
-        if !matches!(request.category, Category::Archive) {
-            output.albums.extend(hints);
-        }
-        output.more &= page < 10;
         Ok(output)
     })
     .await
@@ -994,7 +719,6 @@ pub async fn soundtrack_find(
 #[tauri::command]
 pub async fn soundtrack_album(
     state: State<'_, AppState>,
-    source: Source,
     id: String,
     ticket: String,
 ) -> Result<AlbumPage> {
@@ -1002,45 +726,25 @@ pub async fn soundtrack_album(
     let op = catalog.operations.begin(ticket)?;
     until_cancelled(op.stop.clone(), async {
         let prefs = with_database(state.inner().clone(), preferences).await?;
-        if !prefs.enabled(source) {
+        if !prefs.archive {
             return Err("Этот музыкальный провайдер отключён.".into());
         }
-        match source {
-            Source::Archive => catalog.archive_album(&id).await,
-            Source::Ostdb => catalog.ostdb_detail(&id).await,
-        }
+        catalog.archive_album(&id).await
     })
     .await
 }
 
 #[tauri::command]
-pub async fn soundtrack_health(
-    state: State<'_, AppState>,
-    source: Source,
-    ticket: String,
-) -> Result<()> {
+pub async fn soundtrack_health(state: State<'_, AppState>, ticket: String) -> Result<()> {
     let catalog = &state.soundtracks;
     let op = catalog.operations.begin(ticket)?;
     until_cancelled(op.stop.clone(), async {
-        match source {
-            Source::Archive => {
-                let json = catalog
-                    .archive
-                    .json(&catalog.http, endpoint(source, &["metadata", "xfetch"])?)
-                    .await?;
-                if json["metadata"]["identifier"] != "xfetch" {
-                    return Err("Internet Archive вернул неизвестный ответ.".into());
-                }
-            }
-            Source::Ostdb => {
-                let json = catalog
-                    .ostdb
-                    .json(&catalog.http, endpoint(source, &["api", "v1", "health"])?)
-                    .await?;
-                if json["data"]["status"] != "ok" {
-                    return Err("OSTDB временно недоступен.".into());
-                }
-            }
+        let json = catalog
+            .archive
+            .json(&catalog.http, endpoint(&["metadata", "xfetch"])?)
+            .await?;
+        if json["metadata"]["identifier"] != "xfetch" {
+            return Err("Internet Archive вернул неизвестный ответ.".into());
         }
         Ok(())
     })
@@ -1092,8 +796,16 @@ mod tests {
         assert!(page.tracks[1..]
             .iter()
             .all(|song| song.variants[0].license.is_none()));
-        let public = page.tracks.iter().find(|song| song.id == "Theme.ogg").unwrap();
-        let private = page.tracks.iter().find(|song| song.id == "Credits.mp3").unwrap();
+        let public = page
+            .tracks
+            .iter()
+            .find(|song| song.id == "Theme.ogg")
+            .unwrap();
+        let private = page
+            .tracks
+            .iter()
+            .find(|song| song.id == "Credits.mp3")
+            .unwrap();
         assert!(!public.variants[0].restricted);
         assert!(private.variants[0].restricted);
         let url = download_url(&AudioId {
@@ -1105,21 +817,5 @@ mod tests {
             url.as_str(),
             "https://archive.org/download/test-ost/CD%201/A%20%231.mp3"
         );
-    }
-
-    #[test]
-    fn soundtrack_ostdb_accepts_serialized_artist_arrays_without_artwork_rights() {
-        let album = ostdb_album(&json!({
-            "id": "7c943e37-7423-40e4-9bf6-0ea017ebf9ff",
-            "game": {"igdb_id":9254,"name":"Subnautica","slug":"subnautica"},
-            "album_name":"Subnautica (Original Game Soundtrack)",
-            "artists":"[\"Simon Chylinski\"]",
-            "cover_url":"https://i.scdn.co/image/example",
-            "streaming":{"spotify":"https://open.spotify.com/album/example","album_link":"https://example.org/ignored"}
-        }), None, None).unwrap();
-        assert_eq!(album.artist.as_deref(), Some("Simon Chylinski"));
-        assert_eq!(album.igdb_id, Some(9254));
-        assert_eq!(album.links.len(), 1);
-        assert!(album.cover.is_none() && album.license.is_none());
     }
 }

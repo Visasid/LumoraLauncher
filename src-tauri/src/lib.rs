@@ -239,6 +239,7 @@ pub fn run() {
             audio::audio_save_game,
             audio::audio_pick,
             audio::audio_scene,
+            audio::audio_window_covered,
             audio::audio_cue,
             windows_startup::windows_startup,
             audio::audio_status,

@@ -246,16 +246,99 @@ pub async fn audio_pick(
 }
 
 #[tauri::command]
+pub async fn audio_window_covered(_window: tauri::Window) -> bool {
+    #[cfg(windows)]
+    if let Ok(hwnd) = _window.hwnd() {
+        return is_window_covered(hwnd);
+    }
+    false
+}
+
+#[cfg(windows)]
+fn is_window_covered(launcher: windows::Win32::Foundation::HWND) -> bool {
+    use windows::Win32::{
+        Foundation::{HWND, RECT},
+        Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
+        UI::WindowsAndMessaging::{
+            GetAncestor, GetShellWindow, GetWindow, GetWindowRect, GetWindowThreadProcessId,
+            IsIconic, IsWindowVisible, GA_ROOTOWNER, GW_HWNDPREV,
+        },
+    };
+
+    fn bounds(window: HWND) -> Option<RECT> {
+        let mut rect = RECT::default();
+        // DWM bounds omit the invisible frame used for resizing.
+        unsafe {
+            DwmGetWindowAttribute(
+                window,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                std::ptr::from_mut(&mut rect).cast(),
+                size_of::<RECT>() as u32,
+            )
+            .or_else(|_| GetWindowRect(window, &mut rect))
+            .ok()?;
+        }
+        Some(rect)
+    }
+
+    let Some(launcher_bounds) = bounds(launcher) else {
+        return false;
+    };
+    let desktop = unsafe { GetShellWindow() };
+    let mut above = launcher;
+    // Bound the walk because other processes can change the window order during it.
+    for _ in 0..256 {
+        let Ok(window) = (unsafe { GetWindow(above, GW_HWNDPREV) }) else {
+            break;
+        };
+        above = window;
+        let mut pid = 0;
+        let mut cloaked = 0u32;
+        unsafe {
+            if window == launcher
+                || window == desktop
+                || !IsWindowVisible(window).as_bool()
+                || IsIconic(window).as_bool()
+                || GetAncestor(window, GA_ROOTOWNER) == launcher
+                || GetWindowThreadProcessId(window, Some(&mut pid)) == 0
+                || pid == std::process::id()
+            {
+                continue;
+            }
+            let _ = DwmGetWindowAttribute(
+                window,
+                DWMWA_CLOAKED,
+                std::ptr::from_mut(&mut cloaked).cast(),
+                size_of::<u32>() as u32,
+            );
+        }
+        if cloaked == 0
+            && bounds(window).is_some_and(|rect| {
+                rect.left.max(launcher_bounds.left) < rect.right.min(launcher_bounds.right)
+                    && rect.top.max(launcher_bounds.top) < rect.bottom.min(launcher_bounds.bottom)
+            })
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[tauri::command]
 pub async fn audio_scene(
     state: State<'_, AppState>,
     id: Option<String>,
     minimized: bool,
+    covered: bool,
     running: bool,
     boot: bool,
 ) -> Result<()> {
     let state = state.inner().clone();
     if boot || running || minimized {
-        state.soundtracks.operations.cancel(crate::soundtrack_transfer::PREVIEW);
+        state
+            .soundtracks
+            .operations
+            .cancel(crate::soundtrack_transfer::PREVIEW);
     }
     let request = state.audio.request();
     let scene = with_database(state.clone(), move |db| {
@@ -271,7 +354,7 @@ pub async fn audio_scene(
             config.playlist,
             config.settings.builtin_music,
         );
-        let paused = boot || running || (minimized && config.settings.pause_minimized);
+        let paused = boot || running || ((minimized || covered) && config.settings.pause_minimized);
         Ok(Scene {
             key,
             playlist,

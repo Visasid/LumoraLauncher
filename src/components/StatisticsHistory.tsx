@@ -30,7 +30,7 @@ export function HistoryRow({ item, game, date, artwork, open, recap }: {
   const time = item.start * 1000;
   return <article className="stats-history-row">
     {game ? <button className="stats-history-game" onClick={() => open(game)}>
-      <GameArt game={game} artwork={artwork} banner />
+      <ArtImage alt="" loading="lazy" still={artUrl(artwork[game.id]?.assets.icon?.thumbnail)} fallback="/brand/symbol.svg" />
       <span><small>{date ?? clock.format(time)}</small><strong>{game.title}</strong></span>
     </button> : <strong>Удалённая игра</strong>}
     <div className="stats-history-time"><b>{duration(item.seconds)}</b><small>{statuses[item.status]}

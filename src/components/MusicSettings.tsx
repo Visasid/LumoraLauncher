@@ -3,8 +3,8 @@ import { ArrowDown, ArrowUp, BookOpen, Music2, Plus, Search, Trash2 } from "luci
 import { audio, emptyPlaylist } from "../lib/audio";
 import type { AudioConfig, AudioStatus, Playlist } from "../lib/audio";
 import type { GameAppearance } from "../lib/appearance";
-import { music, appendTracks, formats, sourceNames } from "../lib/soundtrack";
-import type { AssignCallback, Category, Format, Placement, ProviderSettings, Source } from "../lib/soundtrack";
+import { music, appendTracks, formats } from "../lib/soundtrack";
+import type { AssignCallback, Category, Format, Placement, ProviderSettings } from "../lib/soundtrack";
 import { SoundtrackBrowser } from "./SoundtrackBrowser";
 
 function PlaylistFields({ value, change, disabled, browse, game = false, builtin = false }: {
@@ -80,7 +80,7 @@ function PlaylistFields({ value, change, disabled, browse, game = false, builtin
       <button type="button" className="secondary" disabled={value.tracks.length >= 32} onClick={() => void pick()}>
         <Plus /> Добавить из файла
       </button>
-      <button type="button" className="secondary" onClick={() => browse("all")}><Search /> Найти саундтрек</button>
+      <button type="button" className="secondary" onClick={() => browse("archive")}><Search /> Найти саундтрек</button>
       <button type="button" className="secondary" onClick={() => browse("local")}><BookOpen /> Музыкальная библиотека</button>
     </div>
     {error && <p className="editor-error" role="alert">{error}</p>}
@@ -102,7 +102,7 @@ const switches = [
   ["builtinMusic", "Встроенная тема при пустом плейлисте"],
   ["normalizeVolume", "Выравнивать громкость треков"],
   ["uiEnabled", "Звуки интерфейса"],
-  ["pauseMinimized", "Пауза музыки при сворачивании"],
+  ["pauseMinimized", "Пауза музыки, когда окно свёрнуто или перекрыто"],
   ["rememberPosition", "Продолжать с прежней позиции"],
 ] as const;
 
@@ -122,7 +122,7 @@ function ProviderControls() {
       if (ticket.current) void music.cancel(ticket.current).catch(() => {});
     };
   }, []);
-  async function save(check?: Source) {
+  async function save(check = false) {
     if (!prefs) return;
     setBusy(true);
     setError("");
@@ -131,19 +131,19 @@ function ProviderControls() {
       await music.settings(prefs);
       if (check) {
         ticket.current = crypto.randomUUID();
-        await music.health(check, ticket.current);
+        await music.health(ticket.current);
       }
-      setStatus(check ? sourceNames[check] + " · подключение работает." : "Настройки провайдеров сохранены.");
+      setStatus(check ? "Internet Archive · подключение работает." : "Настройки сохранены.");
     } catch (problem) { setError(String(problem)); }
     finally { ticket.current = undefined; setBusy(false); }
   }
   return <details className="game-appearance-settings">
-    <summary><Music2 /> Музыкальные провайдеры</summary>
+    <summary><Music2 /> Internet Archive</summary>
     {prefs && <>
-      {(["archive", "ostdb"] as const).map(source => <label className="setting" key={source}>
-        <span>{sourceNames[source]}</span><input type="checkbox" className="switch" checked={prefs[source]}
-          onChange={event => setPrefs({ ...prefs, [source]: event.target.checked })} disabled={busy} />
-      </label>)}
+      <label className="setting">
+        <span>Искать саундтреки в Internet Archive</span><input type="checkbox" className="switch" checked={prefs.archive}
+          onChange={event => setPrefs({ ...prefs, archive: event.target.checked })} disabled={busy} />
+      </label>
       <Volume label="Громкость предпрослушивания по умолчанию" value={prefs.previewVolume}
         change={previewVolume => setPrefs({ ...prefs, previewVolume })} />
       <label className="setting"><span>Предпочтительный формат</span>
@@ -163,9 +163,9 @@ function ProviderControls() {
           onChange={event => setPrefs({ ...prefs, autoCleanup: event.target.checked })} />
       </label>
       <div className="soundtrack-actions">
-        <button type="button" className="secondary" disabled={busy} onClick={() => void save()}>Сохранить провайдеры</button>
-        {(["archive", "ostdb"] as const).map(source => <button type="button" className="secondary" key={source}
-          disabled={busy || !prefs[source]} onClick={() => void save(source)}>Проверить {sourceNames[source]}</button>)}
+        <button type="button" className="secondary" disabled={busy} onClick={() => void save()}>Сохранить</button>
+        <button type="button" className="secondary" disabled={busy || !prefs.archive}
+          onClick={() => void save(true)}>Проверить Internet Archive</button>
       </div>
     </>}
     {status && <p className="art-status" role="status">{status}</p>}

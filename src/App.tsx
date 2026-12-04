@@ -135,6 +135,7 @@ export function App() {
     null,
   );
   const [foreground, setForeground] = useState(() => !document.hidden);
+  const [musicWindowCovered, setMusicWindowCovered] = useState(false);
   const [editor, setEditor] = useState<{ id?: string; game: GameInput } | null>(
     null,
   );
@@ -259,13 +260,31 @@ export function App() {
   useEffect(() => {
     if (canManage) loadAudio();
   }, [canManage, loadAudio]);
+  const checkMusicWindow = Boolean(windowHandle && canManage && foreground && sound?.settings.pauseMinimized);
+  useEffect(() => {
+    if (!checkMusicWindow) return;
+    let stopped = false;
+    let timer = 0;
+    async function check() {
+      const covered = await audio.windowCovered().catch(() => false);
+      if (stopped) return;
+      setMusicWindowCovered(covered);
+      timer = window.setTimeout(check, 500);
+    }
+    void check();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [checkMusicWindow]);
+  const covered = checkMusicWindow && musicWindowCovered;
   useEffect(() => {
     if (!canManage || !sound) return;
     const timer = window.setTimeout(() => {
-      void audio.scene(audioGame, !foreground, runningGame, boot).catch(() => {});
-    }, !foreground || runningGame || boot ? 0 : 240);
+      void audio.scene(audioGame, !foreground, covered, runningGame, boot).catch(() => {});
+    }, !foreground || covered || runningGame || boot ? 0 : 240);
     return () => window.clearTimeout(timer);
-  }, [audioGame, appearance?.music, boot, canManage, foreground, runningGame, sound]);
+  }, [audioGame, appearance?.music, boot, canManage, covered, foreground, runningGame, sound]);
   useEffect(() => {
     if (!externalLaunch) return;
     let left = !document.hasFocus();

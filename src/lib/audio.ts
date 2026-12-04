@@ -41,8 +41,9 @@ export const audio = {
   save: (value: AudioConfig) => invoke<void>("audio_save", { value }),
   saveGame: (id: string, playlist: Playlist) => invoke<GameAppearance>("audio_save_game", { id, playlist }),
   pick: (remaining: number) => invoke<{ tracks: Track[]; failures: string[] }>("audio_pick", { remaining }),
-  scene: (id: string | null, minimized: boolean, running: boolean, boot: boolean) =>
-    invoke<void>("audio_scene", { id, minimized, running, boot }),
+  scene: (id: string | null, minimized: boolean, covered: boolean, running: boolean, boot: boolean) =>
+    invoke<void>("audio_scene", { id, minimized, covered, running, boot }),
+  windowCovered: () => invoke<boolean>("audio_window_covered"),
   cue: (cue: Cue, level?: number, timelineMs?: number) => invoke<void>("audio_cue", { cue, level, timelineMs }),
   status: () => invoke<AudioStatus>("audio_status"),
 };

@@ -11,6 +11,10 @@ test("uses local days, filters the dashboard and keeps history navigable in Game
     const game = { id: "fixture", title: "Кристальный рубеж", subtitle: "", description: "", genre: "Приключения",
       year: "", accent: "#bc91ef", hero: "/art/rpg.webp", cover: "/art/rpg-cover.webp", favorite: false, wordmark: "", chapter: "" };
     const second = { ...game, id: "space", title: "Дальняя орбита", genre: "Симулятор", hero: "/art/space.webp", cover: "/art/space-cover.webp" };
+    const artwork = { fixture: { matchId: null, assets: {
+      icon: { thumbnail: "a".repeat(64) + "-thumb.webp" },
+      wide: { thumbnail: "b".repeat(64) + "-thumb.webp" },
+    } } };
     const preferences = { enabled: true, rarity: true, completedFrame: true };
     const overview = { preferences, summaries: { fixture: { total: 10, earned: 9 }, space: { total: 3, earned: 3 } } };
     const artifact = { id: 49, gameId: game.id, title: "Первый свет", rarity: 3.6, date: 1796396400, hasIcon: true };
@@ -24,12 +28,13 @@ test("uses local days, filters the dashboard and keeps history navigable in Game
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: "main" } },
         transformCallback: () => 1,
-        convertFileSrc: (path: string) => path,
+        convertFileSrc: (path: string) => path.includes("a".repeat(64)) ? "/brand/tray.svg" : "/art/rpg.webp",
         invoke: async (command: string, args?: {
           days: { start: number; bands: [number, number, number, number] }[];
           filter: { games?: string[]; before?: [number, number] };
         }) => {
-          if (command === "bootstrap") return { games: [game, second], selectedId: game.id, artwork: {}, appearance: {},
+          if (command === "plugin:path|resolve_directory") return "/fixture";
+          if (command === "bootstrap") return { games: [game, second], selectedId: game.id, artwork, appearance: {},
             settings: { startup: "off", adaptiveColors: true, glass: true },
             library: { entries: {}, sessions: [], pinned: [], hidden: [],
               collections: [{ id: "a", name: "В поездку", gameIds: [game.id] }, { id: "b", name: "Избранное", gameIds: [game.id] }],
@@ -104,9 +109,13 @@ test("uses local days, filters the dashboard and keeps history navigable in Game
 
   await stats.getByRole("button", { name: "История", exact: true }).click();
   await expect(stats.locator(".stats-history-row").first()).toBeVisible();
+  const historyIcon = stats.locator(".stats-history-game img").first();
+  await expect(historyIcon).toHaveAttribute("src", "/brand/tray.svg");
+  await expect(historyIcon).toHaveCSS("aspect-ratio", "1 / 1");
   expect(await stats.locator(".stats-history-row").count()).toBeLessThan(25);
   await stats.getByRole("textbox", { name: "Поиск в истории" }).fill("Дальняя");
   await expect(stats.locator(".stats-history-row").first()).toContainText("Дальняя орбита");
+  await expect(historyIcon).toHaveAttribute("src", "/brand/symbol.svg");
   await stats.getByRole("button", { name: "Достижения", exact: true }).click();
   await expect(stats.getByRole("heading", { name: "Близки к 100%" })).toBeVisible();
   await expect(stats.getByRole("heading", { name: "Завершённые игры", exact: true })).toBeVisible();

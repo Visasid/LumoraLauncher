@@ -4,7 +4,6 @@ use crate::{
     audio_engine::PreviewAction,
     db::{Database, Result},
     library::text_error,
-    soundtrack_catalog::Source,
     with_database, AppState,
 };
 use rodio::Source as _;
@@ -49,7 +48,6 @@ impl Provider {
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
     pub archive: bool,
-    pub ostdb: bool,
     pub preview_volume: u8,
     pub preferred_format: String,
     pub parallel_downloads: u8,
@@ -61,21 +59,11 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             archive: true,
-            ostdb: true,
             preview_volume: 55,
             preferred_format: "mp3".into(),
             parallel_downloads: 2,
             cache_mib: 48,
             auto_cleanup: true,
-        }
-    }
-}
-
-impl Preferences {
-    pub fn enabled(&self, source: Source) -> bool {
-        match source {
-            Source::Archive => self.archive,
-            Source::Ostdb => self.ostdb,
         }
     }
 }

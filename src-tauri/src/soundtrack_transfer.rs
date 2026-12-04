@@ -3,7 +3,7 @@ use crate::{
     audio_engine::{CachedAudio, PreviewAction},
     db::Result,
     library::text_error,
-    soundtrack_catalog::{download_url, retry_after, until_cancelled, AudioId, Source, Variant},
+    soundtrack_catalog::{download_url, retry_after, until_cancelled, AudioId, Variant},
     soundtrack_library::{self as library, Origin, Preferences},
     with_database, AppState,
 };
@@ -67,7 +67,7 @@ impl Transfers {
 
 async fn permissions(state: &AppState) -> Result<Preferences> {
     let prefs = with_database(state.clone(), library::preferences).await?;
-    if !prefs.enabled(Source::Archive) {
+    if !prefs.archive {
         return Err("Internet Archive отключён.".into());
     }
     Ok(prefs)

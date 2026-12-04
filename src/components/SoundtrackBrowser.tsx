@@ -7,7 +7,7 @@ import {
 import { EditorDialog } from "./LibraryEditor";
 import { audio } from "../lib/audio";
 import type { PreviewStatus, Track } from "../lib/audio";
-import { audioKey, music, sizeLabel, sourceNames, timeLabel } from "../lib/soundtrack";
+import { audioKey, music, sizeLabel, timeLabel } from "../lib/soundtrack";
 import type {
   Album, AlbumPage, Category, MusicFile, MusicLibrary, Placement, Progress, ProviderSettings,
   SearchPage, Song, Variant,
@@ -56,7 +56,7 @@ function licenseLabel(url?: string | null) {
 export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, protectedFiles, close, add }: Props) {
   const [category, setCategory] = useState(initialCategory);
   const [query, setQuery] = useState(gameTitle ?? "");
-  const [search, setSearch] = useState({ query: gameTitle ?? "", page: 1, revision: 0, hint: "" });
+  const [search, setSearch] = useState({ query: gameTitle ?? "", page: 1, revision: 0 });
   const [results, setResults] = useState<SearchPage>(emptySearch);
   const [albumPage, setAlbumPage] = useState<AlbumPage>();
   const [local, setLocal] = useState<MusicLibrary>();
@@ -128,20 +128,19 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
     }
   }, [cancel]);
 
-  const enabled = Boolean(prefs && (category === "all" ? prefs.archive || prefs.ostdb :
-    category === "local" || prefs[category]));
+  const internetArchiveEnabled = Boolean(prefs?.archive);
   useEffect(() => {
-    if (!enabled || category === "local" || search.query.trim().length < 2) return;
+    if (!internetArchiveEnabled || category === "local" || search.query.trim().length < 2) return;
     setAlbumPage(undefined);
     if (search.page === 1) setResults(emptySearch);
     const again = () => setSearch(current => ({ ...current, revision: current.revision + 1 }));
-    void request(ticket => music.find(search.query.trim(), category, search.page, ticket, search.hint || undefined), value => {
+    void request(ticket => music.find(search.query.trim(), search.page, ticket), value => {
       setResults(current => search.page === 1 ? value : { ...value, albums: [
-        ...current.albums, ...value.albums.filter(album => !current.albums.some(old => old.source === album.source && old.id === album.id)),
+        ...current.albums, ...value.albums.filter(album => !current.albums.some(old => old.id === album.id)),
       ] });
       if (value.errors.length) { setError(value.errors.join(" ")); setRetry(() => again); }
     }, again);
-  }, [category, enabled, request, search]);
+  }, [category, internetArchiveEnabled, request, search]);
 
   useEffect(() => {
     if (!playing?.file) return;
@@ -185,16 +184,16 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
     setLimit(80);
     setResults(emptySearch);
     setCategory(next);
-    setSearch(current => ({ query, page: 1, revision: current.revision + 1, hint: "" }));
+    setSearch(current => ({ query, page: 1, revision: current.revision + 1 }));
   }
 
   function openAlbum(album: Album) {
-    lastAlbum.current = album.source + "-" + album.id;
+    lastAlbum.current = album.id;
     setFileQuery("");
     setLimit(80);
-    void request(ticket => music.album(album.source, album.id, ticket), value => {
+    void request(ticket => music.album(album.id, ticket), value => {
       // The search result can carry a game name that the detail endpoint does not repeat.
-      setAlbumPage({ ...value, album: { ...value.album, game: value.album.game ?? album.game } });
+      setAlbumPage(value);
       content.current?.scrollTo(0, 0);
       sound();
     }, () => openAlbum(album));
@@ -388,24 +387,24 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
   };
 
   const artistLine = (album: Album) =>
-    [album.game && album.game !== album.title ? album.game : null, album.artist, album.year,
+    [album.artist, album.year,
       album.count != null ? album.count + " комп." : null].filter(Boolean).join(" · ");
 
   return <EditorDialog name="Браузер саундтреков" className="soundtrack-browser" close={closeBrowser}
     style={accent ? { "--soundtrack-accent": accent } as CSSProperties : undefined}>
     <div className="soundtrack-toolbar" data-material="clear">
       <div className="segmented soundtrack-tabs" role="group" aria-label="Категории саундтреков">
-        {([["all", "Все результаты"], ["archive", "Доступные аудиофайлы"], ["ostdb", "Официальные саундтреки"],
+        {([["archive", "Internet Archive"],
           ["local", "Локальная библиотека"]] as const).map(([value, label]) =>
           <button type="button" key={value} aria-pressed={category === value} onClick={() => switchCategory(value)}>{label}</button>)}
       </div>
       {category !== "local" ? <form onSubmit={event => {
         event.preventDefault();
-        setSearch(current => ({ query, page: 1, revision: current.revision + 1, hint: "" }));
+        setSearch(current => ({ query, page: 1, revision: current.revision + 1 }));
       }}>
         <input aria-label="Поиск саундтреков" placeholder="Название игры или саундтрека" value={query}
           maxLength={150} onChange={event => setQuery(event.target.value)} />
-        <button className="secondary" disabled={!enabled || query.trim().length < 2}><Search /> Найти</button>
+        <button className="secondary" disabled={!internetArchiveEnabled || query.trim().length < 2}><Search /> Найти</button>
       </form> : <>
         <input aria-label="Поиск по музыкальной библиотеке" placeholder="Название, альбом или формат" value={fileQuery}
           onChange={event => { setFileQuery(event.target.value); setLimit(80); }} />
@@ -459,88 +458,72 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
           <button className="icon" data-pad-initial aria-label="К результатам" onClick={backToResults}><ArrowLeft /></button>
           <Cover src={albumPage.album.cover} />
           <div><h3>{albumPage.album.title}</h3>
-            <small>{[sourceNames[albumPage.album.source], artistLine(albumPage.album)].filter(Boolean).join(" · ")}</small>
-            {albumPage.album.source === "archive" && <small>
+            <small>{["Internet Archive", artistLine(albumPage.album)].filter(Boolean).join(" · ")}</small>
+            <small>
               {albumPage.album.available ? "Доступных композиций · " + albumPage.album.available : "Доступных аудиофайлов нет"}
-            </small>}
+            </small>
           </div>
         </div>
         <div className="soundtrack-actions soundtrack-album-actions">
           <button className="secondary" onClick={() => openSite(albumPage.album.url)}><ExternalLink /> Открыть страницу альбома</button>
-          {albumPage.album.source === "archive" && <button className="secondary" disabled={working}
-            onClick={() => void importLocal()}><FolderOpen /> Добавить из файла</button>}
-          {albumPage.album.source === "ostdb" && <>
-            <button className="secondary" disabled={!prefs?.archive} onClick={() => {
-              const { title, id } = albumPage.album;
-              setQuery(title);
-              setCategory("archive");
-              setSearch(current => ({ query: title, hint: id, page: 1, revision: current.revision + 1 }));
-            }}><Search /> Найти аудиофайлы</button>
-            {albumPage.album.links.map(link => <button className="secondary" key={link.url} onClick={() => openSite(link.url)}>
-              <ExternalLink /> {link.label}
-            </button>)}
-          </>}
-          {albumPage.album.source === "archive" && albumPage.album.license &&
+          <button className="secondary" disabled={working}
+            onClick={() => void importLocal()}><FolderOpen /> Добавить из файла</button>
+          {albumPage.album.license &&
             <button className="secondary" onClick={() => openSite(albumPage.album.license!)}>Лицензия записи · {licenseLabel(albumPage.album.license)}</button>}
         </div>
-        {albumPage.album.source === "ostdb" ? <p className="settings-hint">В каталоге есть метаданные релиза и ссылки на площадки.</p> : <>
-          <input className="soundtrack-track-search" aria-label="Поиск в альбоме" placeholder="Найти в альбоме"
-            value={fileQuery} onChange={event => { setFileQuery(event.target.value); setLimit(80); }} />
-          {!songs.length && <p className="settings-hint">{albumPage.tracks.length ? "Подходящих композиций нет." : "Отдельных файлов поддерживаемых форматов нет."}</p>}
-          <ul className="soundtrack-tracks">
-            {songs.slice(0, limit).map(song => {
-              const choice = fromSong(song, albumPage.album);
-              const variant = choice.variant;
-              const progress = variant && queueById.get(audioKey(variant.id));
-              const available = playable(choice);
-              return <li key={song.id}>
-                <div className="soundtrack-row-controls">
-                  {available ? <>
-                    <input type="checkbox" aria-label={"Выбрать " + song.title} checked={Boolean(selected[choice.key])}
-                      disabled={working} onChange={() => toggle(choice)} />
-                    <button className="icon" aria-label={"Прослушать " + song.title} onClick={() => void listen(choice)}><Play /></button>
-                  </> : <button className="icon soundtrack-open-source" aria-label={"Открыть альбом на сайте · " + song.title}
-                    title="Открыть альбом на Internet Archive" onClick={() => openSite(albumPage.album.url)}><ExternalLink /></button>}
-                </div>
-                <div className="soundtrack-track-title"><strong>{song.number != null ? song.number + ". " : ""}{song.title}</strong>
-                  <small>{[song.artist, choice.track ? "В библиотеке" : variant?.restricted ? "Ограничен источником" :
-                    variant?.license ? licenseLabel(variant.license) : "Лицензия не указана",
-                    progress && phaseNames[progress.phase]].filter(Boolean).join(" · ")}</small>
-                  {progress?.phase === "downloading" && <progress aria-label={"Загрузка " + song.title}
-                    max={progress.total ?? undefined} value={progress.total ? progress.received : undefined} />}
-                </div>
-                <small>{[timeLabel(song.durationMs), song.variants.length === 1 ? variant?.format.toUpperCase() : "",
-                  variant?.bytes != null ? sizeLabel(variant.bytes) : ""].filter(Boolean).join(" · ")}</small>
-                {variant?.license && <button className="icon" aria-label={"Лицензия " + song.title} onClick={() => openSite(variant.license!)}>
-                  <ExternalLink />
-                </button>}
-                {variant && song.variants.length > 1 && <select aria-label={"Формат " + song.title} disabled={working} value={audioKey(variant.id)}
-                  onChange={event => changeVariant(song, albumPage.album, event.target.value)}>
-                  {song.variants.map(file => {
-                    const saved = originals.has(audioKey(file.id));
-                    return <option key={audioKey(file.id)} value={audioKey(file.id)}>
-                      {file.format.toUpperCase()}{file.bytes != null ? " · " + sizeLabel(file.bytes) : ""}
-                      {saved ? " · в библиотеке" : file.restricted ? " · только на сайте" : ""}
-                    </option>;
-                  })}
-                </select>}
-              </li>;
-            })}
-          </ul>
-          {songs.length > limit && <button className="secondary" onClick={() => setLimit(limit + 80)}>Показать ещё</button>}
-        </>}
+        <input className="soundtrack-track-search" aria-label="Поиск в альбоме" placeholder="Найти в альбоме"
+          value={fileQuery} onChange={event => { setFileQuery(event.target.value); setLimit(80); }} />
+        {!songs.length && <p className="settings-hint">{albumPage.tracks.length ? "Подходящих композиций нет." : "Отдельных файлов поддерживаемых форматов нет."}</p>}
+        <ul className="soundtrack-tracks">
+          {songs.slice(0, limit).map(song => {
+            const choice = fromSong(song, albumPage.album);
+            const variant = choice.variant;
+            const progress = variant && queueById.get(audioKey(variant.id));
+            const available = playable(choice);
+            return <li key={song.id}>
+              <div className="soundtrack-row-controls">
+                {available ? <>
+                  <input type="checkbox" aria-label={"Выбрать " + song.title} checked={Boolean(selected[choice.key])}
+                    disabled={working} onChange={() => toggle(choice)} />
+                  <button className="icon" aria-label={"Прослушать " + song.title} onClick={() => void listen(choice)}><Play /></button>
+                </> : <button className="icon soundtrack-open-source" aria-label={"Открыть альбом на сайте · " + song.title}
+                  title="Открыть альбом на Internet Archive" onClick={() => openSite(albumPage.album.url)}><ExternalLink /></button>}
+              </div>
+              <div className="soundtrack-track-title"><strong>{song.number != null ? song.number + ". " : ""}{song.title}</strong>
+                <small>{[song.artist, choice.track ? "В библиотеке" : variant?.restricted ? "Ограничен источником" :
+                  variant?.license ? licenseLabel(variant.license) : "Лицензия не указана",
+                  progress && phaseNames[progress.phase]].filter(Boolean).join(" · ")}</small>
+                {progress?.phase === "downloading" && <progress aria-label={"Загрузка " + song.title}
+                  max={progress.total ?? undefined} value={progress.total ? progress.received : undefined} />}
+              </div>
+              <small>{[timeLabel(song.durationMs), song.variants.length === 1 ? variant?.format.toUpperCase() : "",
+                variant?.bytes != null ? sizeLabel(variant.bytes) : ""].filter(Boolean).join(" · ")}</small>
+              {variant?.license && <button className="icon" aria-label={"Лицензия " + song.title} onClick={() => openSite(variant.license!)}>
+                <ExternalLink />
+              </button>}
+              {variant && song.variants.length > 1 && <select aria-label={"Формат " + song.title} disabled={working} value={audioKey(variant.id)}
+                onChange={event => changeVariant(song, albumPage.album, event.target.value)}>
+                {song.variants.map(file => {
+                  const saved = originals.has(audioKey(file.id));
+                  return <option key={audioKey(file.id)} value={audioKey(file.id)}>
+                    {file.format.toUpperCase()}{file.bytes != null ? " · " + sizeLabel(file.bytes) : ""}
+                    {saved ? " · в библиотеке" : file.restricted ? " · только на сайте" : ""}
+                  </option>;
+                })}
+              </select>}
+            </li>;
+          })}
+        </ul>
+        {songs.length > limit && <button className="secondary" onClick={() => setLimit(limit + 80)}>Показать ещё</button>}
       </> : <>
-        {prefs && !enabled && <p className="settings-hint">Включите провайдер в настройках музыки.</p>}
-        {!loading && !error && enabled && search.query.trim().length >= 2 && !results.albums.length &&
+        {prefs && !internetArchiveEnabled && <p className="settings-hint">Включите Internet Archive в настройках музыки.</p>}
+        {!loading && !error && internetArchiveEnabled && search.query.trim().length >= 2 && !results.albums.length &&
           <p className="settings-hint">Саундтреки не найдены. Попробуйте название альбома или вариант написания.</p>}
         <div className="soundtrack-albums">
           {results.albums.map(album => <button className="soundtrack-album" data-material="frosted"
-            key={album.source + album.id} data-pad-id={album.source + "-" + album.id} onClick={() => openAlbum(album)}>
+            key={album.id} data-pad-id={album.id} onClick={() => openAlbum(album)}>
             <Cover src={album.cover} />
             <span><strong>{album.title}</strong><small>{artistLine(album)}</small>
-              <small className={album.source === "ostdb" ? "soundtrack-meta-only" : "soundtrack-audio-source"}>
-                {album.source === "ostdb" ? "OSTDB · официальный релиз" : "Internet Archive · проверить файлы"}
-              </small>
             </span>
           </button>)}
         </div>
@@ -548,8 +531,6 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
           onClick={() => setSearch(current => ({ ...current, page: current.page + 1 }))}>Следующая страница</button>}
       </>}
     </div>
-    {(albumPage?.album.source === "ostdb" || !albumPage && results.albums.some(album => album.source === "ostdb") && category !== "local") &&
-      <button className="soundtrack-attribution" onClick={() => openSite("https://ostdb.net/")}>Data from OSTDB (ostdb.net) <ExternalLink /></button>}
     {playing && <section className="soundtrack-player" aria-label="Предпрослушивание" data-material="frosted">
       <div className="soundtrack-playing"><strong>{playing.choice.title}</strong>
         <small role="status">{preview?.error ?? (preview?.phase === "finished" ? "Прослушивание завершено" :
