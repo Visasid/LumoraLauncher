@@ -78,9 +78,10 @@ async fn resolve(state: &AppState, id: &AudioId) -> Result<(Variant, Origin)> {
     let album = album_page.album;
     for song in album_page.tracks {
         if let Some(variant) = song.variants.into_iter().find(|variant| variant.id == *id) {
-            let license = variant.license.clone().ok_or(
-                "У файла отсутствует подтверждённое разрешение на воспроизведение и сохранение.",
-            )?;
+            if variant.restricted {
+                return Err("Internet Archive ограничивает доступ к этому файлу.".into());
+            }
+            let license = variant.license.clone();
             return Ok((
                 variant,
                 Origin {

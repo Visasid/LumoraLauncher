@@ -279,6 +279,7 @@ kbd {
   --slot-gap: clamp(8px, 0.85vw, 16px);
   --slot-edge: clamp(14px, 1.25vw, 22px);
   display: flex;
+  align-items: start;
   gap: var(--slot-gap);
   overflow-x: auto;
   padding: 7px var(--slot-edge) 9px;
@@ -298,13 +299,13 @@ kbd {
 .tile,
 .tile-slot {
   display: block;
-  flex: 0 0 max(94px, calc((100% - 7 * var(--slot-gap)) / 8));
+  flex: 0 0 clamp(94px, calc((100% - 7 * var(--slot-gap)) / 8), 292px);
   min-width: 0;
   position: relative;
   overflow: hidden;
   border: 1px solid #ffffff38;
   border-radius: clamp(8px, 0.75vw, 13px);
-  height: clamp(68px, 11.3vh, 136px);
+  aspect-ratio: 92 / 43;
   background: #2b2a37;
 }
 .tile-slot {
@@ -1773,8 +1774,14 @@ dialog::backdrop {
 .art-results-hero {
   grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
 }
+.art-result-card {
+  position: relative;
+  min-width: 0;
+}
 .art-result {
   display: flex;
+  width: 100%;
+  height: 100%;
   flex-direction: column;
   gap: 4px;
   padding: 6px;
@@ -1783,17 +1790,29 @@ dialog::backdrop {
   background: #151625;
   text-align: left;
 }
-.art-result img {
+.art-result-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
   width: 100%;
   height: 112px;
-  object-fit: contain;
   background: #10111c;
   border-radius: 5px;
+  overflow: hidden;
 }
-.art-results-grid .art-result img {
+.art-result-preview img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  visibility: hidden;
+}
+.art-result-preview[data-loaded="true"] img { visibility: visible; }
+.art-results-grid .art-result-preview {
   height: 142px;
 }
-.art-result span,
+.art-result > span:not(.art-result-preview),
 .art-result small {
   align-self: stretch;
   line-height: 1.2;
@@ -1807,6 +1826,40 @@ dialog::backdrop {
 }
 .art-result svg {
   display: inline;
+}
+.art-preview-status {
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 7px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  border-radius: 9px;
+  background: #191528dd;
+  color: #eae0ff;
+  box-shadow: 0 3px 14px #0c091999;
+  backdrop-filter: blur(9px);
+  font-size: .74em;
+  text-align: center;
+}
+.art-preview-status svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .animated .art-preview-spinner { animation: launch-spin 1.2s linear infinite; }
+}
+.art-result-card .art-motion-preview {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  right: 10px;
+  width: 29px;
+  height: 29px;
+  background: #211a35df;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .art-pages {
   justify-content: center;

@@ -683,8 +683,11 @@ fn archive_detail(json: &Value, id: &str) -> Result<AlbumPage> {
     let files = json["files"]
         .as_array()
         .ok_or("Internet Archive не вернул список файлов.")?;
-    let restricted =
-        flag(&json["is_dark"]) || flag(&data["access-restricted-item"]) || flag(&data["is_dark"]);
+    let restricted = flag(&json["is_dark"])
+        || flag(&data["access-restricted-item"])
+        || flag(&data["is_dark"])
+        || flag(&data["private"])
+        || flag(&data["nodownload"]);
     let audio: HashMap<&str, &Value> = files
         .iter()
         .filter_map(|file| {
@@ -712,8 +715,8 @@ fn archive_detail(json: &Value, id: &str) -> Result<AlbumPage> {
             .and_then(|name| audio.get_key_value(name))
             .filter(|(_, file)| file["source"] == "original");
         let (key, main) = original.map_or((name, file), |(key, original)| (*key, *original));
-        let main_restricted = restricted || flag(&main["private"]);
-        let file_restricted = main_restricted || flag(&file["private"]);
+        let main_restricted = restricted || flag(&main["private"]) || flag(&main["nodownload"]);
+        let file_restricted = main_restricted || flag(&file["private"]) || flag(&file["nodownload"]);
         let rights_for =
             |entry: &Value| license(&entry["licenseurl"]).or_else(|| license(&entry["license"]));
         let main_license = rights_for(main);
@@ -764,14 +767,14 @@ fn archive_detail(json: &Value, id: &str) -> Result<AlbumPage> {
     }
     for song in &mut tracks {
         song.variants
-            .sort_by_key(|file| (file.license.is_none(), file.format != "mp3"));
+            .sort_by_key(|file| (file.restricted, file.format != "mp3"));
     }
     tracks.sort_by_key(|track| track.number.unwrap_or(u32::MAX));
     album.count = Some(tracks.len());
     album.available = Some(
         tracks
             .iter()
-            .filter(|song| song.variants.iter().any(|file| file.license.is_some()))
+            .filter(|song| song.variants.iter().any(|file| !file.restricted))
             .count(),
     );
     album.cover = files.iter().find_map(|file| {
@@ -1077,7 +1080,7 @@ mod tests {
                 {"name":"Playlist.m3u","source":"original"}
             ]
         }), "test-ost").unwrap();
-        assert_eq!(page.album.available, Some(1));
+        assert_eq!(page.album.available, Some(2));
         assert_eq!(page.tracks.len(), 3);
         let original = &page.tracks[0];
         assert_eq!(
@@ -1089,6 +1092,10 @@ mod tests {
         assert!(page.tracks[1..]
             .iter()
             .all(|song| song.variants[0].license.is_none()));
+        let public = page.tracks.iter().find(|song| song.id == "Theme.ogg").unwrap();
+        let private = page.tracks.iter().find(|song| song.id == "Credits.mp3").unwrap();
+        assert!(!public.variants[0].restricted);
+        assert!(private.variants[0].restricted);
         let url = download_url(&AudioId {
             item: "test-ost".into(),
             file: "CD 1/A #1.mp3".into(),

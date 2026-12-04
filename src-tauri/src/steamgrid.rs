@@ -69,6 +69,7 @@ pub struct Choice {
     provider: &'static str,
     provider_id: String,
     preview: String,
+    motion_preview: Option<String>,
     width: u32,
     height: u32,
     score: i64,
@@ -316,6 +317,7 @@ impl Catalog {
                     provider: "steam",
                     provider_id: asset.id.clone(),
                     preview: asset.url.to_string(),
+                    motion_preview: None,
                     width: asset.width,
                     height: asset.height,
                     score: 0,
@@ -334,11 +336,20 @@ impl Catalog {
                 .and_then(cdn_url)
                 .unwrap_or_else(|| selected.url.clone())
                 .to_string();
+            let motion_preview = (animated
+                && matches!(slot, Slot::Grid | Slot::Wide)
+                && (!static_assets
+                    || matches!(asset.mime.as_deref(), Some("image/webp" | "image/gif"))
+                    || selected.url.path().rsplit_once('.').is_some_and(|(_, extension)| {
+                        extension.eq_ignore_ascii_case("webp") || extension.eq_ignore_ascii_case("gif")
+                    })))
+            .then(|| selected.url.to_string());
             let view = Choice {
                 token: token.to_string(),
                 provider: selected.provider,
                 provider_id: selected.provider_id.clone(),
                 preview,
+                motion_preview,
                 width: asset.width.unwrap_or(0),
                 height: asset.height.unwrap_or(0),
                 score: asset.score,
@@ -580,6 +591,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(result.choices.len(), 1);
+        assert_eq!(
+            result.choices[0].motion_preview.as_deref(),
+            Some("https://cdn2.steamgriddb.com/grid/a.webp")
+        );
+        assert_eq!(
+            result.choices[0].preview,
+            "https://cdn2.steamgriddb.com/grid_thumb/a.webp"
+        );
         let choice = client.selected(&result.choices[0].token).unwrap();
         assert_eq!(choice.provider_id, "17");
         assert_eq!(choice.game, 22);

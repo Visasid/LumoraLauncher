@@ -33,6 +33,7 @@ export interface Choice {
   provider: "steam" | "steamgriddb";
   providerId: string;
   preview: string;
+  motionPreview?: string | null;
   width: number;
   height: number;
   credit: string | null;

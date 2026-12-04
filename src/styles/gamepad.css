@@ -63,7 +63,6 @@
 }
 .gamepad-mode .home :is(.tile, .tile-slot) {
   flex-basis: clamp(145px, calc((100% - 6 * var(--slot-gap)) / 7), 400px);
-  height: clamp(95px, 16vh, 240px);
   border-radius: clamp(11px, 1vw, 22px);
 }
 .gamepad-mode .home .tile b { font-size: .94em; }

@@ -129,7 +129,7 @@
 }
 .soundtrack-picked li + li { margin-top: 4px; }
 .soundtrack-picked span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.soundtrack-destination { margin-inline-start: auto; max-width: 100%; }
+.soundtrack-destination { margin-inline-start: auto; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
 .soundtrack-destination select { flex: 1 1 150px; }
 .glass .soundtrack-destination .primary {
   color: #fffaff;

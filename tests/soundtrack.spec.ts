@@ -18,9 +18,9 @@ test("combines catalogs, previews and saves only the selected format across disp
       license: null, count: null, available: null, links: [{ label: "Spotify", url: "https://open.spotify.com/album/example" }] };
     const mp3: Variant = { id: { item: "dusk", file: "First.mp3" }, format: "mp3", bytes: 3000000, license, restricted: false };
     const tracks: Song[] = [{ id: "First", title: "Первый свет", number: 1, artist: "Lumora", durationMs: 181000,
-      variants: [mp3, { ...mp3, id: { ...mp3.id, file: "First.flac" }, format: "flac", bytes: 19000000 }] },
+      variants: [mp3, { ...mp3, id: { ...mp3.id, file: "First.flac" }, format: "flac", bytes: 19000000, license: null }] },
     { id: "Second", title: "Тихая орбита", number: 2, artist: null, durationMs: 173000,
-      variants: [{ ...mp3, id: { ...mp3.id, file: "Second.mp3" }, license: null }] }];
+      variants: [{ ...mp3, id: { ...mp3.id, file: "Second.mp3" }, license: null, restricted: true }] }];
     let fullscreen = false;
     let preview: { owner: string; file: string; phase: string; positionMs: number; durationMs: number; seekable: boolean } | null = null;
     let release: ((cancelled: boolean) => void) | undefined;
@@ -40,6 +40,7 @@ test("combines catalogs, previews and saves only the selected format across disp
         } = {}) => {
           if (command === "bootstrap") return { games: [], selectedId: "", settings, artwork: {}, appearance: {},
             library: { entries: {}, collections: [], sessions: [], totalSeconds: 0, sessionCount: 0, totals: {}, pinned: [], hidden: [] } };
+          if (command === "update_info") return { version: "0.2.1-beta.2", releases: null };
           if (command === "audio_config") return structuredClone(config);
           if (command === "audio_save") { saved = args.value; return; }
           if (command === "plugin:window|is_fullscreen") return fullscreen;
@@ -136,9 +137,12 @@ test("combines catalogs, previews and saves only the selected format across disp
   await dialog.getByRole("button", { name: "Отменить загрузку" }).focus();
   await page.keyboard.press("Enter");
   await expect(dialog.getByRole("alert")).toHaveText(/Операция отменена/);
-  await download.click();
+  await dialog.getByRole("button", { name: "Скачать выбранные" }).click();
   await expect(dialog.getByRole("progressbar", { name: "Загрузка Первый свет" })).toBeVisible();
   await invoke("test_download");
+  await expect(dialog.getByText("Сохранено в музыкальную библиотеку · 1")).toBeVisible();
+  expect(await invoke("test_saved")).toBeUndefined();
+  await dialog.getByRole("button", { name: "Добавить выбранные" }).click();
   await expect(dialog.getByText("Добавлено в плейлист · 1")).toBeVisible();
   expect(await invoke("test_saved")).toMatchObject({ playlist: { tracks: [{ title: "Первый свет", start: 12, provider: "archive" }] } });
   const destination = dialog.getByRole("combobox", { name: "Куда добавить композиции" });

@@ -91,7 +91,7 @@ pub(crate) struct Origin {
     pub album_id: String,
     pub track_id: String,
     pub artist: Option<String>,
-    pub license: String,
+    pub license: Option<String>,
 }
 
 #[derive(Clone, Serialize)]

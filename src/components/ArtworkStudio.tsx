@@ -6,8 +6,12 @@ import {
   CloudDownload,
   FolderOpen,
   Image,
+  ImageOff,
+  LoaderCircle,
+  Play,
   Search,
   Sparkles,
+  Square,
   Trash2,
 } from "lucide-react";
 import { EditorDialog } from "./LibraryEditor";
@@ -44,6 +48,19 @@ interface Props {
   appearance?: ReactNode;
 }
 
+function GalleryImage({ source, applying }: { source: string; applying: boolean }) {
+  const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
+  const showStatus = applying || state !== "loaded";
+  return <span className="art-result-preview" data-loaded={state === "loaded"}>
+    {state !== "failed" && <img src={source} referrerPolicy="no-referrer" loading="lazy" alt=""
+      onLoad={() => setState("loaded")} onError={() => setState("failed")} />}
+    {showStatus && <span className="art-preview-status" aria-hidden="true">
+      {state === "failed" && !applying ? <ImageOff /> : <LoaderCircle className="art-preview-spinner" />}
+      {applying ? "Сохраняем…" : state === "failed" ? "Превью недоступно" : "Загрузка…"}
+    </span>}
+  </span>;
+}
+
 export function ArtworkStudio({
   game,
   artwork,
@@ -67,6 +84,8 @@ export function ArtworkStudio({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [animating, setAnimating] = useState<string>();
+  const [applying, setApplying] = useState<string>();
   const batch = useRef<string>(undefined);
   const matchId = existing?.matchId;
   const current = existing?.assets[slot];
@@ -343,47 +362,58 @@ export function ArtworkStudio({
               </label>
             )}
             <div className={"art-results art-results-" + slot}>
-              {results?.choices.map((choice) => (
-                <button
-                  className="art-result"
-                  key={choice.token}
-                  disabled={working}
-                  aria-pressed={
-                    current?.provider === choice.provider &&
-                    current?.providerId === choice.providerId
-                  }
-                  onClick={() =>
-                    void change(async () => {
-                      update(await artApply(game.id, choice.token));
-                      setMessage("Изображение сохранено и доступно офлайн.");
-                    })
-                  }
-                >
-                  <img
-                    src={choice.preview}
-                    referrerPolicy="no-referrer"
-                    loading="lazy"
-                    alt=""
-                  />
-                  <span>
-                    <CloudDownload />{" "}
-                    {choice.width && choice.height
-                      ? choice.width + " × " + choice.height
-                      : "Применить"}
-                  </span>
-                  <small
-                    className={
-                      choice.provider === "steam"
-                        ? "art-source-steam"
-                        : undefined
+              {results?.choices.map((choice) => {
+                const playing = animating === choice.token;
+                const source = playing && choice.motionPreview ? choice.motionPreview : choice.preview;
+                return <div className="art-result-card" key={choice.token}>
+                  <button
+                    className="art-result"
+                    disabled={working}
+                    aria-pressed={
+                      current?.provider === choice.provider &&
+                      current?.providerId === choice.providerId
+                    }
+                    onClick={() =>
+                      void change(async () => {
+                        setApplying(choice.token);
+                        try {
+                          update(await artApply(game.id, choice.token));
+                          setMessage("Изображение сохранено и доступно офлайн.");
+                        } finally {
+                          setApplying(undefined);
+                        }
+                      })
                     }
                   >
-                    {choice.provider === "steam"
-                      ? "Оригинал Steam"
-                      : choice.credit || "SteamGridDB"}
-                  </small>
-                </button>
-              ))}
+                    <GalleryImage key={source} source={source} applying={applying === choice.token} />
+                    <span>
+                      <CloudDownload />{" "}
+                      {choice.width && choice.height
+                        ? choice.width + " × " + choice.height
+                        : "Применить"}
+                    </span>
+                    <small
+                      className={
+                        choice.provider === "steam"
+                          ? "art-source-steam"
+                          : undefined
+                      }
+                    >
+                      {choice.provider === "steam"
+                        ? "Оригинал Steam"
+                        : choice.credit || "SteamGridDB"}
+                    </small>
+                  </button>
+                  {choice.motionPreview && (
+                    <button type="button" className="icon art-motion-preview" data-material="frosted" disabled={working}
+                      aria-pressed={playing} aria-label={playing ? "Остановить анимацию" : "Предпросмотр анимации"}
+                      title={playing ? "Остановить анимацию" : "Предпросмотр анимации"}
+                      onClick={() => setAnimating(playing ? undefined : choice.token)}>
+                      {playing ? <Square /> : <Play />}
+                    </button>
+                  )}
+                </div>;
+              })}
             </div>
             {results?.notice && (
               <p className="editor-error" role="alert">

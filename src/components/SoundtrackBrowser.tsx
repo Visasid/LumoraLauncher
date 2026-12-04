@@ -42,7 +42,7 @@ function fromLibrary(row: MusicFile): Choice {
 }
 
 function playable(choice: Choice) {
-  return Boolean(choice.track || choice.variant?.license);
+  return Boolean(choice.track || (choice.variant && !choice.variant.restricted));
 }
 
 function licenseLabel(url?: string | null) {
@@ -220,9 +220,9 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
     const key = JSON.stringify([album.id, song.id]);
     const isSaved = (file: Variant) => originals.has(audioKey(file.id));
     const variant = explicit ?? song.variants.find(file => audioKey(file.id) === variants[key])
-      ?? song.variants.find(file => (file.license || isSaved(file)) && file.format === prefs?.preferredFormat)
+      ?? song.variants.find(file => (!file.restricted || isSaved(file)) && file.format === prefs?.preferredFormat)
       ?? song.variants.find(isSaved)
-      ?? song.variants.find(file => file.license) ?? song.variants[0];
+      ?? song.variants.find(file => !file.restricted) ?? song.variants[0];
     const file = variant && originals.get(audioKey(variant.id));
     return { key, variant, title: song.title, album: album.title, bytes: variant?.bytes ?? undefined,
       track: file ? fromLibrary(file).track : undefined };
@@ -272,7 +272,7 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
       if (choice.track) {
         file = choice.track.file;
         await music.preview(owner, { type: "play", file, startMs, volume, repeat });
-      } else if (choice.variant?.license) {
+      } else if (choice.variant && !choice.variant.restricted) {
         file = await music.onlinePreview({ id: choice.variant.id, owner, startMs, volume, repeat });
       } else return;
       if (previewVersion.current === version) setPlaying({ choice, file });
@@ -323,7 +323,7 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
   const songs = albumPage?.tracks.filter(song => [song.title, song.artist]
     .some(value => value?.toLocaleLowerCase("ru").includes(needle))) ?? [];
   const chosen = Object.values(selected);
-  const remote = chosen.filter(choice => !choice.track && choice.variant?.license);
+  const remote = chosen.filter(choice => !choice.track && playable(choice));
   const pendingIds = remote.flatMap(choice => choice.variant ? [choice.variant.id] : []);
   const inUse = new Set(protectedFiles);
   const unused = new Set((local?.files ?? []).filter(file => !file.global && !file.usedBy.length && !inUse.has(file.file)).map(file => file.file));
@@ -333,7 +333,7 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
   const index = nearby.findIndex(choice => choice.key === playing?.choice.key);
   const position = seek ?? preview?.positionMs ?? 0;
 
-  async function assign() {
+  async function assign(placeInPlaylist: boolean) {
     if (!chosen.length || chosen.length > 32 || working) return;
     setWorking(true);
     setError("");
@@ -357,13 +357,16 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
         setSelected(current);
       }
       const ready = Object.values(current).filter(choice => choice.track);
-      if (ready.length) {
+      if (placeInPlaylist && ready.length) {
         const placements = ready.flatMap(({ track, start }) => track ? [{ file: track.file, title: track.title, provider: track.provider, start }] : []);
         await add(destination || null, placements);
         const readyKeys = new Set(ready.map(choice => choice.key));
         setSelected(Object.fromEntries(Object.entries(current).filter(([key]) => !readyKeys.has(key))));
         setNotice("Добавлено в плейлист · " + ready.length);
         sound();
+      } else if (!placeInPlaylist) {
+        const saved = remote.filter(choice => current[choice.key]?.track).length;
+        if (saved) setNotice("Сохранено в музыкальную библиотеку · " + saved);
       }
       await reload();
       if (failures.length) report(failures.join(" "));
@@ -458,7 +461,7 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
           <div><h3>{albumPage.album.title}</h3>
             <small>{[sourceNames[albumPage.album.source], artistLine(albumPage.album)].filter(Boolean).join(" · ")}</small>
             {albumPage.album.source === "archive" && <small>
-              {albumPage.album.available ? "Разрешённых композиций · " + albumPage.album.available : "Разрешение на аудиофайлы в Lumora не подтверждено"}
+              {albumPage.album.available ? "Доступных композиций · " + albumPage.album.available : "Доступных аудиофайлов нет"}
             </small>}
           </div>
         </div>
@@ -501,7 +504,7 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
                 </div>
                 <div className="soundtrack-track-title"><strong>{song.number != null ? song.number + ". " : ""}{song.title}</strong>
                   <small>{[song.artist, choice.track ? "В библиотеке" : variant?.restricted ? "Ограничен источником" :
-                    variant?.license ? licenseLabel(variant.license) : "Только на сайте · разрешение не указано",
+                    variant?.license ? licenseLabel(variant.license) : "Лицензия не указана",
                     progress && phaseNames[progress.phase]].filter(Boolean).join(" · ")}</small>
                   {progress?.phase === "downloading" && <progress aria-label={"Загрузка " + song.title}
                     max={progress.total ?? undefined} value={progress.total ? progress.received : undefined} />}
@@ -517,7 +520,7 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
                     const saved = originals.has(audioKey(file.id));
                     return <option key={audioKey(file.id)} value={audioKey(file.id)}>
                       {file.format.toUpperCase()}{file.bytes != null ? " · " + sizeLabel(file.bytes) : ""}
-                      {saved ? " · в библиотеке" : file.license ? "" : " · только источник"}
+                      {saved ? " · в библиотеке" : file.restricted ? " · только на сайте" : ""}
                     </option>;
                   })}
                 </select>}
@@ -604,8 +607,10 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
           {Object.entries(local?.games ?? {}).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
           {gameId && !local?.games[gameId] && <option value={gameId}>{gameTitle ?? "Музыка игры"}</option>}
         </select>
+        {remote.length > 0 && <button className="secondary" disabled={chosen.length > 32 || working}
+          onClick={() => void assign(false)}><Download /> Скачать выбранные</button>}
         <button className="primary" data-material="tinted" data-glass-interactive disabled={!chosen.length || chosen.length > 32 || working}
-          onClick={() => void assign()}>{remote.length ? <><Download /> Скачать и добавить</> : "Добавить выбранные"}</button>
+          onClick={() => void assign(true)}>{remote.length ? <><Download /> Скачать и добавить</> : "Добавить выбранные"}</button>
       </div>
     </footer>
   </EditorDialog>;
