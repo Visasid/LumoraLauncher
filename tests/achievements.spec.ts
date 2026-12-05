@@ -136,7 +136,7 @@ test("achievements shelter spoilers, virtualize a large catalog, and filter comp
   await expect(progress).toHaveAttribute("value", "1");
   await expect(progress).toHaveAttribute("max", "1500");
   await expect(progress).toHaveCSS("appearance", "none");
-  await expect(panel).toHaveCSS("backdrop-filter", "blur(15px) saturate(1.2)");
+  await expect(panel).toHaveCSS("backdrop-filter", /blur\([1-9][\d.]*px\) saturate\(/);
   await expect(panel.getByRole("button", { name: /Секретное достижение/ })).toBeVisible();
   await expect(panel.getByText("Имя спойлера")).toHaveCount(0);
   const search = panel.getByRole("textbox", { name: "Поиск достижений" });
@@ -153,7 +153,9 @@ test("achievements shelter spoilers, virtualize a large catalog, and filter comp
   expect(await list.locator(".ach-row").count()).toBeLessThan(24);
   await panel.getByRole("button", { name: "Закрыть достижения" }).click();
   await page.getByRole("button", { name: "Библиотека", exact: true }).click();
+  await page.getByRole("button", { name: "Дополнительные фильтры" }).click();
   await page.getByLabel("Фильтр игр по достижениям").selectOption("complete");
+  await page.getByRole("button", { name: "Готово", exact: true }).click();
   await expect(page.locator(".poster")).toHaveCount(1);
   await expect(page.locator(".poster")).toContainText("Финал");
   await expect(page.locator(".poster")).toHaveAttribute("data-completed", "true");

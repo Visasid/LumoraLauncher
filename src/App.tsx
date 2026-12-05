@@ -52,6 +52,8 @@ import type { AssignCallback } from "./lib/soundtrack";
 import { BasicSettings, searchShortcutLabels, SettingsView, useWindowsStartup } from "./components/SettingsView";
 import type { SettingsCategory, SettingsScreen } from "./components/SettingsView";
 import { AppearancePreview, LaunchPreview } from "./components/SettingsPreviews";
+import { VisualSettings } from "./components/VisualSettings";
+import { loadWallpaper } from "./lib/visual";
 import type { LaunchPreviewMode } from "./components/SettingsPreviews";
 import { settingsPreferences } from "./lib/settings";
 import type { PreferenceDefaults } from "./lib/settings";
@@ -130,6 +132,18 @@ export function App() {
   const [error, setError] = useState("");
   const [offline, setOffline] = useState(false);
   const [page, setPage] = useState<Page>("home");
+  const [wallpaper, setWallpaper] = useState<string>();
+  const scrollbar = useRef<{ target: HTMLElement; timer: number }>(undefined);
+  useEffect(() => {
+    let active = true;
+    void loadWallpaper().then(image => {
+      if (active) setWallpaper(current => current ?? image);
+    }).catch(() => {});
+    return () => {
+      active = false;
+      if (scrollbar.current) window.clearTimeout(scrollbar.current.timer);
+    };
+  }, []);
   const [tv, setTv] = useState(false);
   const [padEdit, setPadEdit] = useState<PadEdit>();
   const modeButton = useRef<HTMLButtonElement>(null);
@@ -227,6 +241,8 @@ export function App() {
   const gameRunning = data.library.sessions.some(session =>
     session.gameId === game.id && session.status === "active" && session.seen !== false);
   const settings = data.settings;
+  const latestSettings = useRef(settings);
+  latestSettings.current = settings;
   const reduced = Boolean(systemReduced || settings.reducedMotion);
   const smooth = !reduced && settings.transitions;
   const refreshActivity = useCallback(async () => {
@@ -563,7 +579,7 @@ export function App() {
     }
     const fields: Partial<Record<SettingsCategory, (keyof Settings)[]>> = {
       general: ["homeSort"], interface: ["uiScale", "showWidgets"],
-      appearance: ["adaptiveColors", "liveBackgrounds", "parallax"],
+      appearance: ["adaptiveColors", "liveBackgrounds", "parallax", "visual"],
       glass: ["glass", "glassMaterials"],
       animation: ["startup", "startupSound", "coverMotion", "transitions", "reducedMotion"],
       launch: ["gameLaunch"],
@@ -640,6 +656,7 @@ export function App() {
     setMenu(null);
   }
   function changeSettings(next: Settings) {
+    latestSettings.current = next;
     setData((d) => ({ ...d, settings: next }));
     save({ kind: "settings", settings: next });
   }
@@ -891,8 +908,25 @@ export function App() {
       data-glass-quality={glass.quality}
       data-glass-active={foreground}
       data-glass-optics={optics}
+      data-heading-font={settings.visual.headings}
+      data-ambient={!showHero && !scene ? "" : undefined}
+      onScrollCapture={event => {
+        if (!tv || !(event.target instanceof HTMLElement)) return;
+        const target = event.target;
+        if (scrollbar.current) {
+          window.clearTimeout(scrollbar.current.timer);
+          if (scrollbar.current.target !== target) delete scrollbar.current.target.dataset.scrolling;
+        }
+        target.dataset.scrolling = "";
+        scrollbar.current = { target, timer: window.setTimeout(() => delete target.dataset.scrolling, 850) };
+      }}
     >
       {optics && <GlassRefraction amount={glass.refraction} thickness={glass.thickness} />}
+      {!showHero && !scene && <div className="lumora-ambient" aria-hidden="true"
+        data-mode={settings.visual.background}
+        data-motion={foreground && !boot && !runningGame && !reduced && (settings.glass || settings.transitions || settings.liveBackgrounds)}>
+        {settings.visual.background === "custom" && wallpaper && <img src={wallpaper} alt="" />}
+      </div>}
       <GameBackdrop
         hero={scene && sceneGame ? artUrl(sceneMedia?.hero?.file) ?? sceneGame.hero : hero}
         fallback={scene && sceneGame ? sceneGame.hero : game.hero}
@@ -990,6 +1024,8 @@ export function App() {
         homeGames.length ? (
           <Home
             games={homeGames}
+            library={data.library}
+            display={settings.visual.home}
             artwork={data.artwork}
             coverMotion={coverMotion}
             appearance={options}
@@ -1034,6 +1070,13 @@ export function App() {
           appearance: <BasicSettings section="appearance" settings={settings} change={changeSettings}>
             <AppearancePreview game={game} hero={hero} settings={settings}
               accent={settings.adaptiveColors ? options.accent ?? derivedAccent ?? game.accent : "#c4b5fd"} />
+            <VisualSettings value={settings.visual} image={wallpaper}
+              change={visual => changeSettings({ ...settings, visual })}
+              setImage={image => {
+                setWallpaper(image);
+                const current = latestSettings.current;
+                changeSettings({ ...current, visual: { ...current.visual, background: "custom" } });
+              }} />
           </BasicSettings>,
           glass: <GlassSettings settings={settings} change={changeSettings}
             images={{ current: hero, light: "/art/western.webp", dark: "/art/horror.webp" }}
@@ -1089,6 +1132,8 @@ export function App() {
           selectedId={data.selectedId}
           games={data.games}
           query={query}
+          setQuery={setQuery}
+          display={settings.visual.library}
           favoritesOnly={onlyFav}
           setFavoritesOnly={setOnlyFav}
           open={(g) => {

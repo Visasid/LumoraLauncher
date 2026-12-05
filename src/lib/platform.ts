@@ -6,6 +6,8 @@ import { initializeArtwork } from "./artwork";
 import type { ArtworkIndex } from "./artwork";
 import type { GameAppearance } from "./appearance";
 import type { AudioSettings } from "./audio";
+import { visualDefaults } from "./visual";
+import type { VisualPreferences } from "./visual";
 import { launchDefaults } from "./gameLaunch";
 import type { LaunchPreferences } from "./gameLaunch";
 import { defaultGlass } from "./glass";
@@ -31,6 +33,7 @@ export interface Settings {
   gameLaunch: LaunchPreferences;
   gamepadShortcut: "f8" | "f9" | "f10";
   searchShortcut: "ctrlf" | "ctrlk" | "f3";
+  visual: VisualPreferences;
 }
 export interface Snapshot {
   games: Game[];
@@ -135,6 +138,7 @@ export const defaults: Settings = {
   gameLaunch: launchDefaults,
   gamepadShortcut: "f10",
   searchShortcut: "ctrlf",
+  visual: visualDefaults,
 };
 export const desktop = isTauri();
 export const windowHandle = desktop ? getCurrentWindow() : null;
@@ -154,6 +158,7 @@ function preview(): Snapshot {
   state.settings = { ...defaults, ...saved.settings };
   state.settings.gameLaunch = { ...launchDefaults, ...saved.settings?.gameLaunch };
   state.settings.glassMaterials = { ...defaultGlass, ...saved.settings?.glassMaterials };
+  state.settings.visual = mergeVisual(saved.settings?.visual);
   state.selectedId =
     state.games.find((g) => g.id === saved.selectedId)?.id ?? state.selectedId;
   state.games.forEach((game) => {
@@ -171,10 +176,15 @@ export async function loadLibrary(): Promise<Snapshot> {
   return {
     ...state,
     settings: { ...defaults, ...state.settings, gameLaunch: { ...launchDefaults, ...state.settings?.gameLaunch },
-      glassMaterials: { ...defaultGlass, ...state.settings?.glassMaterials } },
+      glassMaterials: { ...defaultGlass, ...state.settings?.glassMaterials }, visual: mergeVisual(state.settings?.visual) },
     artwork: state.artwork ?? {},
     appearance: state.appearance ?? {},
   };
+}
+
+function mergeVisual(value?: VisualPreferences): VisualPreferences {
+  return { ...visualDefaults, ...value,
+    library: { ...visualDefaults.library, ...value?.library }, home: { ...visualDefaults.home, ...value?.home } };
 }
 type Edit =
   | { kind: "select"; id: string }

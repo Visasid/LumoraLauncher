@@ -6,6 +6,9 @@ import {
   FolderHeart,
   Heart,
   LibraryBig,
+  ListFilter,
+  Search,
+  X,
   Pencil,
   Plus,
   Trash2,
@@ -15,6 +18,9 @@ import type { Settings } from "../lib/platform";
 import { artUrl } from "../lib/artwork";
 import type { ArtworkIndex } from "../lib/artwork";
 import { ArtImage } from "./ArtImage";
+import { CardCaption } from "./CardCaption";
+import { EditorDialog } from "./LibraryEditor";
+import type { CardDisplay } from "../lib/visual";
 import { complete, percent } from "../lib/achievements";
 import type { Overview } from "../lib/achievements";
 
@@ -26,6 +32,8 @@ interface Props {
   games: Game[];
   library: Library;
   query: string;
+  setQuery: (query: string) => void;
+  display: CardDisplay;
   favoritesOnly: boolean;
   setFavoritesOnly: (v: boolean) => void;
   open: (g: Game) => void;
@@ -48,6 +56,8 @@ export function Browse({
   games,
   library,
   query,
+  setQuery,
+  display,
   favoritesOnly,
   setFavoritesOnly,
   open,
@@ -69,6 +79,7 @@ export function Browse({
   const [achievementFilter, setAchievementFilter] = useState("any");
   const [layout, setLayout] = useState("poster");
   const [scale, setScale] = useState(100);
+  const [advanced, setAdvanced] = useState(false);
   const page = useRef<HTMLElement>(null);
   const collection = section === "collections";
   const selected = library.collections.find((c) => c.id === collectionId);
@@ -177,8 +188,25 @@ export function Browse({
     layout,
   ]);
 
+  function clearFilters() {
+    setQuery("");
+    setFavoritesOnly(false);
+    setSource("all");
+    setVisibility("visible");
+    setActivity("any");
+    setAchievementFilter("any");
+  }
+  const activeFilters: [string, () => void][] = [];
+  if (query.trim()) activeFilters.push([query.trim(), () => setQuery("")]);
+  if (!collection) {
+    if (favoritesOnly) activeFilters.push(["Избранное", () => setFavoritesOnly(false)]);
+    if (source !== "all") activeFilters.push([{ exe: "Локальные EXE", uri: "Магазины", demo: "Демо" }[source] ?? source, () => setSource("all")]);
+    if (visibility === "hidden") activeFilters.push(["Скрытые игры", () => setVisibility("visible")]);
+    if (activity !== "any") activeFilters.push([{ never: "Без запусков", hour: "От 1 часа", month: "Играли за 30 дней" }[activity] ?? activity, () => setActivity("any")]);
+    if (achievementFilter !== "any") activeFilters.push([{ with: "С достижениями", without: "Без достижений", zero: "0%", partial: "Частичный прогресс", half: "Более 50%", near: "Более 90%", complete: "Завершены" }[achievementFilter] ?? achievementFilter, () => setAchievementFilter("any")]);
+  }
   return (
-    <section className="page" key={section} ref={page} inert={inert}>
+    <section className="page library-page" key={section} ref={page} inert={inert}>
       <p className="eyebrow">
         {collection ? <FolderHeart /> : <LibraryBig />} Личная библиотека
       </p>
@@ -194,7 +222,7 @@ export function Browse({
           </button>
         )}
       </div>
-      <div className="library-tools">
+      <div className="library-tools library-toolbar">
         {collection ? (
           <>
             <label className="library-filter">
@@ -248,23 +276,13 @@ export function Browse({
                 Избранное · {favs.length}
               </button>
             </div>
-            {manage && (
-              <label className="library-filter">
-                Источник
-                <select
-                  aria-label="Источник"
-                  value={source}
-                  onChange={(e) => setSource(e.target.value)}
-                >
-                  <option value="all">Все</option>
-                  <option value="exe">Локальные EXE</option>
-                  <option value="uri">Магазины</option>
-                  <option value="demo">Демо</option>
-                </select>
-              </label>
-            )}
+
           </>
         )}
+        <label className="library-inline-search"><Search aria-hidden="true" />
+          <input aria-label={collection ? "Поиск по коллекции" : "Поиск по библиотеке"} placeholder="Название или жанр"
+            value={query} onChange={event => setQuery(event.target.value)} />
+        </label>
         <label className="library-filter">
           Сортировка
           <select
@@ -282,10 +300,6 @@ export function Browse({
       </div>
       {!collection && (
         <div className="library-tools library-views">
-          {achievements && <label className="library-filter">Достижения <select aria-label="Фильтр игр по достижениям" value={achievementFilter} onChange={e => setAchievementFilter(e.target.value)}>
-            <option value="any">Любой прогресс</option><option value="with">С достижениями</option><option value="without">Без достижений</option>
-            <option value="zero">0%</option><option value="partial">Частичный</option><option value="half">Более 50%</option><option value="near">Более 90%</option><option value="complete">Завершены</option>
-          </select></label>}
           <label className="library-filter">
             Вид
             <select
@@ -311,6 +325,39 @@ export function Browse({
               />
             </label>
           )}
+
+          {(manage || achievements) && <button className="secondary" type="button" onClick={() => setAdvanced(true)}>
+            <ListFilter /> Дополнительные фильтры
+          </button>}
+        </div>
+      )}
+      {activeFilters.length > 0 && <div className="active-library-filters" aria-label="Активные фильтры">
+        {activeFilters.map(([label, clear]) => <button className="filter-chip" type="button" key={label}
+          onClick={clear} aria-label={"Убрать фильтр: " + label}>{label} <X /></button>)}
+        <button className="secondary" type="button" onClick={clearFilters}>Сбросить фильтры</button>
+      </div>}
+      {advanced && !collection && <EditorDialog name="Фильтры библиотеки" close={() => setAdvanced(false)}>
+        <div className="library-advanced-controls">
+            {manage && (
+              <label className="library-filter">
+                Источник
+                <select
+                  aria-label="Источник"
+                  value={source}
+                  onChange={(e) => setSource(e.target.value)}
+                >
+                  <option value="all">Все</option>
+                  <option value="exe">Локальные EXE</option>
+                  <option value="uri">Магазины</option>
+                  <option value="demo">Демо</option>
+                </select>
+              </label>
+            )}
+          {achievements && <label className="library-filter">Достижения <select aria-label="Фильтр игр по достижениям" value={achievementFilter} onChange={e => setAchievementFilter(e.target.value)}>
+            <option value="any">Любой прогресс</option><option value="with">С достижениями</option><option value="without">Без достижений</option>
+            <option value="zero">0%</option><option value="partial">Частичный</option><option value="half">Более 50%</option><option value="near">Более 90%</option><option value="complete">Завершены</option>
+          </select></label>}
+
           {manage && (
             <>
               <label className="library-filter">
@@ -340,7 +387,9 @@ export function Browse({
             </>
           )}
         </div>
-      )}
+        <div className="dialog-controls"><button className="secondary" type="button" onClick={clearFilters}>Сбросить фильтры</button>
+          <button className="primary" type="button" onClick={() => setAdvanced(false)}>Готово</button></div>
+      </EditorDialog>}
       {!collection && manage && !query && (
         <p className="drop-hint">
           Перетащите EXE или ярлык в окно Lumora, чтобы добавить игру.
@@ -348,6 +397,8 @@ export function Browse({
       )}
       <GameGrid
         games={filtered}
+        library={library}
+        display={display}
         artwork={artwork}
         selectedId={selectedId}
         coverMotion={coverMotion}
@@ -367,8 +418,10 @@ export function Browse({
               ? "Ничего не найдено"
               : collection
                 ? "В этой коллекции пока нет игр"
-                : "Нет игр для выбранного фильтра"}
+                : games.length ? "Нет игр для выбранного фильтра" : "Библиотека пока пуста"}
           </h3>
+          {activeFilters.length > 0 && <button className="secondary" onClick={clearFilters}>Очистить фильтры</button>}
+          {!games.length && manage && !collection && <button className="secondary" onClick={add}><Plus /> Добавить первую игру</button>}
         </div>
       )}
     </section>
@@ -377,6 +430,8 @@ export function Browse({
 
 function GameGrid({
   games,
+  library,
+  display,
   artwork,
   selectedId,
   coverMotion,
@@ -398,6 +453,8 @@ function GameGrid({
   actions: (g: Game, e: MouseEvent) => void;
   layout: string;
   scale: number;
+  library: Library;
+  display: CardDisplay;
   achievements?: Overview;
 }) {
   const grid = useRef<HTMLDivElement>(null);
@@ -457,7 +514,7 @@ function GameGrid({
       scroller.removeEventListener("scroll", update);
       observer.disconnect();
     };
-  }, [virtual, games.length, cardWidth, cardHeight, layout]);
+  }, [virtual, games.length, cardWidth, cardHeight, layout, display]);
   const animated = smooth && !virtual;
   const first = virtual
     ? Math.min(
@@ -497,8 +554,9 @@ function GameGrid({
       <AnimatePresence mode="popLayout">
         {games.slice(first, last).map((g, i) => {
           const art = artwork[g.id]?.assets;
-          const progress = achievements?.summaries[g.id];
-          const finished = achievements?.preferences.frames && complete(progress);
+          const finished = display.completed && achievements?.preferences.frames && complete(achievements.summaries[g.id]);
+          const separate = display.titles === "below" && layout !== "list";
+          const caption = <CardCaption game={g} library={library} display={display} achievements={achievements} />;
           const cover =
             layout === "poster"
               ? (art?.grid ?? art?.wide)
@@ -522,6 +580,8 @@ function GameGrid({
             >
               <button
                 className="poster"
+                data-titles={display.titles}
+                aria-label={g.title}
                 data-pad-game={g.id}
                 data-pad-id={"library-" + g.id}
                 data-completed={finished}
@@ -547,24 +607,19 @@ function GameGrid({
                     onError={(e) => (e.currentTarget.hidden = true)}
                   />
                 )}
-                <span>
-                  <small>{g.genre}</small>
-                  <b>{g.title}</b>
-                  {achievements?.preferences.cardProgress && progress && progress.total > 0 &&
-                    <progress className="achievement-progress ach-card-progress" aria-label="Прогресс достижений"
-                      title={`${progress.earned} / ${progress.total} достижений`} max={progress.total} value={progress.earned} />}
-                </span>
+                {!separate && caption}
                 {finished && <img className="ach-cover-mark" src="/brand/symbol.svg" alt="Завершено на 100%" />}
                 <ArrowUpRight />
               </button>
-              <button
+              {separate && caption}
+              {display.favorite && <button
                 className="fav"
                 aria-label={"Избранное: " + g.title}
                 aria-pressed={g.favorite}
                 onClick={() => favorite(g)}
               >
                 <Heart fill={g.favorite ? "currentColor" : "none"} />
-              </button>
+              </button>}
             </motion.article>
           );
         })}

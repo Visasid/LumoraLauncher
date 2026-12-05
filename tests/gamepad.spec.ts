@@ -28,6 +28,7 @@ test("TV mode uses controller navigation, restores focus, searches and cancels l
         transformCallback: () => 1,
         convertFileSrc: () => "/art/rpg-cover.webp",
         invoke: async (command: string, args: { id?: string; value?: boolean } = {}) => {
+          if (command === "update_info") return { version: "0.4.0", releases: null };
           if (command === "bootstrap") return {
             games: catalog, selectedId: catalog[0].id, artwork,
             appearance: { rpg: { options: { accent: "#da3434", logoSize: 130 } } },

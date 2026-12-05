@@ -192,7 +192,9 @@ export function AchievementPanel({ game, prefs, revision, close }: {
         <option value="default">Исходный порядок</option><option value="date">По дате</option><option value="rarity">По редкости</option><option value="title">По названию</option><option value="earned">По статусу</option>
       </select>
     </div>
-    {detail && !entries.length && <p>{detail.entries.length ? "По этому фильтру ничего не найдено." : "Достижений пока нет. Импортируйте список Steam или добавьте своё."}</p>}
+    {detail && !entries.length && <p className="quiet-empty"><Trophy aria-hidden="true" />
+      {detail.entries.length ? "По этому фильтру ничего не найдено." : "Достижений пока нет. Импортируйте список Steam или добавьте своё."}
+    </p>}
     {entries.length > 0 && <div className="ach-scroll" ref={viewport} onScroll={e => setStart(Math.max(0, Math.floor(e.currentTarget.scrollTop / rowHeight) - 4))} aria-label="Список достижений">
       <div style={{ height: actualStart * rowHeight }} />
       {entries.slice(actualStart, end).map(entry => {

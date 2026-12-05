@@ -49,6 +49,91 @@ pub struct Settings {
     pub gamepad_shortcut: GamepadShortcut,
     #[serde(default)]
     pub search_shortcut: SearchShortcut,
+    #[serde(default)]
+    pub visual: VisualPreferences,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum AmbientBackground {
+    #[default]
+    Animated,
+    Static,
+    Solid,
+    Custom,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum HeadingFont {
+    #[default]
+    Classic,
+    Manrope,
+    Golos,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum CardTitles {
+    #[default]
+    Overlay,
+    Below,
+    Focus,
+    Hidden,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+struct CardDisplay {
+    titles: CardTitles,
+    genre: bool,
+    source: bool,
+    favorite: bool,
+    time: bool,
+    progress: bool,
+    completed: bool,
+}
+
+impl Default for CardDisplay {
+    fn default() -> Self {
+        Self {
+            titles: CardTitles::Overlay,
+            genre: true,
+            source: false,
+            favorite: true,
+            time: false,
+            progress: true,
+            completed: true,
+        }
+    }
+}
+
+fn home_cards() -> CardDisplay {
+    CardDisplay {
+        genre: false,
+        progress: false,
+        ..Default::default()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct VisualPreferences {
+    background: AmbientBackground,
+    headings: HeadingFont,
+    library: CardDisplay,
+    home: CardDisplay,
+}
+
+impl Default for VisualPreferences {
+    fn default() -> Self {
+        Self {
+            background: Default::default(),
+            headings: Default::default(),
+            library: Default::default(),
+            home: home_cards(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -121,6 +206,7 @@ impl Default for Settings {
             game_launch: Default::default(),
             gamepad_shortcut: Default::default(),
             search_shortcut: Default::default(),
+            visual: Default::default(),
         }
     }
 }

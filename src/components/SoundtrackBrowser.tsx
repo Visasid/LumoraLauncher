@@ -433,7 +433,9 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
           <button className="secondary" onClick={() => setPendingRemoval(undefined)}>Отмена</button>
           <button className="secondary" disabled={working} onClick={() => void remove()}>Удалить</button>
         </div>}
-        {local && !files.length && <p className="settings-hint">{local.files.length ? "Подходящих композиций нет." : "Сохранённых композиций пока нет."}</p>}
+        {local && !files.length && <p className="quiet-empty"><Music2 aria-hidden="true" />
+          {local.files.length ? "Подходящих композиций нет." : "Сохранённых композиций пока нет."}
+        </p>}
         <ul className="soundtrack-tracks">
           {files.slice(0, limit).map(file => {
             const choice = fromLibrary(file);
@@ -473,7 +475,9 @@ export function SoundtrackBrowser({ initialCategory, gameId, gameTitle, accent, 
         </div>
         <input className="soundtrack-track-search" aria-label="Поиск в альбоме" placeholder="Найти в альбоме"
           value={fileQuery} onChange={event => { setFileQuery(event.target.value); setLimit(80); }} />
-        {!songs.length && <p className="settings-hint">{albumPage.tracks.length ? "Подходящих композиций нет." : "Отдельных файлов поддерживаемых форматов нет."}</p>}
+        {!songs.length && <p className="quiet-empty"><Music2 aria-hidden="true" />
+          {albumPage.tracks.length ? "Подходящих композиций нет." : "Отдельных файлов поддерживаемых форматов нет."}
+        </p>}
         <ul className="soundtrack-tracks">
           {songs.slice(0, limit).map(song => {
             const choice = fromSong(song, albumPage.album);

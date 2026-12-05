@@ -292,7 +292,7 @@ export function ArtworkStudio({
               !error &&
               query.trim().length >= 2 &&
               !matches.length && (
-                <p className="art-empty">
+                <p className="art-empty quiet-empty"><Search aria-hidden="true" />
                   Совпадения не найдены. Попробуйте оригинальное название игры.
                 </p>
               )}
@@ -424,7 +424,7 @@ export function ArtworkStudio({
               !working &&
               !error &&
               results?.choices.length === 0 && (
-                <p className="art-empty">
+                <p className="art-empty quiet-empty"><ImageOff aria-hidden="true" />
                   На этой странице нет подходящих изображений.
                 </p>
               )}

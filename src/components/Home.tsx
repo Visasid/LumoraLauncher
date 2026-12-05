@@ -13,7 +13,9 @@ import {
   Monitor,
   Play,
 } from "lucide-react";
-import type { Game } from "../lib/platform";
+import type { Game, Library } from "../lib/platform";
+import type { CardDisplay } from "../lib/visual";
+import { CardCaption } from "./CardCaption";
 import { playTime } from "../lib/platform";
 import { artUrl } from "../lib/artwork";
 import type { ArtworkIndex } from "../lib/artwork";
@@ -36,6 +38,8 @@ export function HomeSlots({ games }: { games: number }) {
 
 export interface HomeProps {
   games: Game[];
+  library: Library;
+  display: CardDisplay;
   artwork: ArtworkIndex;
   coverMotion: Settings["coverMotion"];
   game: Game;
@@ -60,6 +64,8 @@ export interface HomeProps {
 }
 export function Home({
   games,
+  library,
+  display,
   artwork,
   coverMotion,
   game,
@@ -154,10 +160,13 @@ export function Home({
           {games.map((g) => {
             const art = artwork[g.id]?.assets;
             const cover = art?.wide ?? art?.grid;
-            return (
+            const caption = <CardCaption game={g} library={library} display={display} achievements={achievements} />;
+            const tile = (
               <button
                 key={g.id}
                 className="tile"
+                data-titles={display.titles}
+                aria-label={g.title}
                 data-pad-game={g.id}
                 data-pad-id={"rail-" + g.id}
                 data-completed={achievements?.preferences.frames && complete(achievements.summaries[g.id])}
@@ -193,14 +202,15 @@ export function Home({
                     onError={(e) => (e.currentTarget.hidden = true)}
                   />
                 )}
-                <b>{g.title}</b>
-                {achievements?.preferences.frames && complete(achievements.summaries[g.id]) &&
+                {display.titles !== "below" && caption}
+                {display.completed && achievements?.preferences.frames && complete(achievements.summaries[g.id]) &&
                   <img className="ach-cover-mark" src="/brand/symbol.svg" alt="Завершено на 100%" />}
-                {g.favorite && (
+                {display.favorite && g.favorite && (
                   <Heart className="tile-heart" fill="currentColor" />
                 )}
               </button>
             );
+            return display.titles === "below" ? <div key={g.id} className="home-tile-item">{tile}{caption}</div> : tile;
           })}
           <HomeSlots games={games.length} />
         </div>

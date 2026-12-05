@@ -140,7 +140,9 @@ function HistoryFeed({ filter, native, lookup, artwork, open, recap }: {
     </div>
     {problem && <p role="alert" className="editor-error">{problem}</p>}
     {loading && <p role="status" className="stats-muted">Загружаем сессии…</p>}
-    {!loading && !problem && !history.entries.length && <p className="stats-muted">За этот период сессий по фильтрам нет.</p>}
+    {!loading && !problem && !history.entries.length && <p className="quiet-empty">
+      <Clock3 aria-hidden="true" /> За этот период сессий по фильтрам нет.
+    </p>}
     {history.next && <button className="secondary" disabled={loading} onClick={() => void older()}>Показать более ранние сессии</button>}
   </>;
 }
