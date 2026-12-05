@@ -33,6 +33,11 @@ test.beforeEach(async ({ page }) => {
         invoke: async (command: string, args?: { value?: unknown; game?: string; id?: number; running?: boolean }) => {
           if (command === "bootstrap") return { games: [game, other], selectedId: game.id, settings, artwork: {},
             library: { entries: { local: { kind: "uri" } }, collections: [], sessions: [], totalSeconds: 0, sessionCount: 0, totals: {}, pinned: [], hidden: [] } };
+          if (command === "update_info") return { version: "0.3.0", releases: null };
+          if (command === "update_resume") return null;
+          if (command === "preference_defaults") return { audio: structuredClone(music.settings),
+            achievements: { ...preferences }, archive: { archive: true, previewVolume: 55, preferredFormat: "mp3",
+              parallelDownloads: 2, cacheMib: 48, autoCleanup: true } };
           if (command === "achievement_overview") return { preferences, summaries: { local: summary, other: done } };
           if (command === "achievement_detail") return { binding, summary, entries,
             sync: { schemaAt: null, rarityAt: null, progressAt: null, attemptAt: null, error: null } };
@@ -47,6 +52,7 @@ test.beforeEach(async ({ page }) => {
             return;
           }
           if (command === "audio_config") return structuredClone(music);
+          if (command === "audio_save_settings" && args?.value) { music.settings = args.value as typeof music.settings; return; }
           if (command === "audio_save" && args?.value) { music = args.value as typeof music; return; }
           if (command === "audio_status") return { track: null, playing: false, error: null };
           if (command === "audio_scene") { musicPaused = Boolean(args?.running); return; }
@@ -83,6 +89,7 @@ test("music pauses for an untracked store action until the launcher regains focu
 test("music settings save a local playlist and separate sound levels", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Музыка и звуки", exact: true }).click();
   const panel = page.getByRole("region", { name: "Музыка и звуки" });
   await expect(panel.getByText("При пустом плейлисте играет «Ночное свечение».")).toBeVisible();
   await panel.getByRole("checkbox", { name: "Встроенная тема при пустом плейлисте" }).uncheck();
@@ -159,42 +166,15 @@ test("achievements shelter spoilers, virtualize a large catalog, and filter comp
   await expect(page.locator(".poster")).toContainText("Финал");
 });
 
-test("achievement settings use shared rows and equal gaps between panels", async ({ page }) => {
+test("achievement settings use shared controls and Steam stays in integrations", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Достижения", exact: true }).click();
   const panel = page.getByRole("region", { name: "Достижения", exact: true });
   const toggle = panel.getByRole("checkbox", { name: "Система достижений" });
-  const reference = page.locator(".settings-panel").filter({ has: page.getByRole("heading", { name: "Интерфейс", exact: true }) })
-    .getByRole("checkbox", { name: "Акцент в цвет игры" });
   await expect(toggle).toHaveClass("switch");
-  const switchStyle = (node: Element) => {
-    const style = getComputedStyle(node);
-    const row = getComputedStyle(node.closest("label")!);
-    return [style.appearance, style.borderRadius, style.width, row.borderTopWidth];
-  };
-  expect(await toggle.evaluate(switchStyle)).toEqual(await reference.evaluate(switchStyle));
-
-  for (const [width, height] of [[960, 640]]) {
-    await page.setViewportSize({ width, height });
-    const geometry = await panel.evaluate(element => {
-      const parent = element.parentElement!;
-      const before = element.previousElementSibling!.getBoundingClientRect();
-      const after = element.nextElementSibling!.getBoundingClientRect();
-      const current = element.getBoundingClientRect();
-      return {
-        expectedGap: parseFloat(getComputedStyle(element).marginBottom),
-        before: current.top - before.bottom,
-        after: after.top - current.bottom,
-        sameWidth: current.width === before.width && current.width === after.width,
-        hasOverflow: parent.scrollWidth > parent.clientWidth,
-      };
-    });
-    expect(geometry.before).toBeGreaterThan(0);
-    expect(geometry.before).toBeCloseTo(geometry.expectedGap);
-    expect(geometry.after).toBeCloseTo(geometry.before);
-    expect(geometry.sameWidth).toBe(true);
-    expect(geometry.hasOverflow).toBe(false);
-  }
+  await page.setViewportSize({ width: 960, height: 640 });
+  expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 
   await toggle.uncheck();
   const volume = panel.getByRole("slider", { name: "Громкость уведомлений" });
@@ -206,7 +186,8 @@ test("achievement settings use shared rows and equal gaps between panels", async
     (await window.__TAURI_INTERNALS__.invoke("achievement_overview")).preferences,
   );
   expect(saved).toMatchObject({ enabled: false, volume: 100 });
-  await panel.getByLabel("Аккаунт на этом ПК").selectOption("76561198000000001");
-  await expect(panel.getByRole("textbox", { name: "SteamID64" })).toHaveValue("76561198000000001");
-  await expect(panel.getByLabel("Ключ Steam Web API")).toHaveAttribute("type", "password");
+  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Интеграции", exact: true }).click();
+  await page.getByLabel("Аккаунт на этом ПК").selectOption("76561198000000001");
+  await expect(page.getByRole("textbox", { name: "SteamID64" })).toHaveValue("76561198000000001");
+  await expect(page.getByLabel("Ключ Steam Web API")).toHaveAttribute("type", "password");
 });

@@ -78,8 +78,8 @@ const glyphs = {
   playstation: { accept: "✕", back: "○", actions: "□", search: "△", previous: "L1", next: "R1", mode: "≡" },
 };
 
-export function GamepadHints({ style, scoped, gameActions, waiting, exit }: {
-  style?: PadStyle; scoped: boolean; gameActions: boolean; waiting: boolean; exit: () => void;
+export function GamepadHints({ style, scoped, gameActions, waiting, settings, exit }: {
+  style?: PadStyle; scoped: boolean; gameActions: boolean; waiting: boolean; settings?: boolean; exit: () => void;
 }) {
   const symbols = glyphs[style ?? "xbox"];
   const hint = (command: keyof typeof symbols, text: string) =>
@@ -89,7 +89,7 @@ export function GamepadHints({ style, scoped, gameActions, waiting, exit }: {
       {!waiting && <><span className="pad-accept-select"><kbd>{symbols.accept}</kbd>Выбрать</span>
         <span className="pad-accept-play"><kbd>{symbols.accept}</kbd>Играть</span></>}
       {!scoped && gameActions && hint("actions", "Действия с игрой")}
-      {!scoped && !waiting && hint("search", "Поиск игр")}
+      {!scoped && !waiting && hint("search", settings ? "Поиск настроек" : "Поиск игр")}
     </div>
     <div>
       {!scoped && !waiting && <span><kbd>{symbols.previous}</kbd><kbd>{symbols.next}</kbd>Разделы</span>}

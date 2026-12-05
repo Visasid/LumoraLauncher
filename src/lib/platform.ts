@@ -5,6 +5,7 @@ import catalog from "./demo-library.json";
 import { initializeArtwork } from "./artwork";
 import type { ArtworkIndex } from "./artwork";
 import type { GameAppearance } from "./appearance";
+import type { AudioSettings } from "./audio";
 import { launchDefaults } from "./gameLaunch";
 import type { LaunchPreferences } from "./gameLaunch";
 import { defaultGlass } from "./glass";
@@ -28,6 +29,8 @@ export interface Settings {
   liveBackgrounds: boolean;
   uiScale: number;
   gameLaunch: LaunchPreferences;
+  gamepadShortcut: "f8" | "f9" | "f10";
+  searchShortcut: "ctrlf" | "ctrlk" | "f3";
 }
 export interface Snapshot {
   games: Game[];
@@ -130,6 +133,8 @@ export const defaults: Settings = {
   liveBackgrounds: true,
   uiScale: 100,
   gameLaunch: launchDefaults,
+  gamepadShortcut: "f10",
+  searchShortcut: "ctrlf",
 };
 export const desktop = isTauri();
 export const windowHandle = desktop ? getCurrentWindow() : null;
@@ -174,7 +179,8 @@ export async function loadLibrary(): Promise<Snapshot> {
 type Edit =
   | { kind: "select"; id: string }
   | { kind: "favorite"; id: string; favorite: boolean }
-  | { kind: "settings"; settings: Settings };
+  | { kind: "settings"; settings: Settings }
+  | { kind: "audioSettings"; value: AudioSettings };
 let writes = Promise.resolve();
 export function flushSettings(): Promise<void> {
   return writes;
@@ -193,9 +199,12 @@ export function persist(edit: Edit): Promise<void> {
           });
         case "settings":
           return invoke<void>("save_settings", { settings: edit.settings });
+        case "audioSettings":
+          return invoke<void>("audio_save_settings", { value: edit.value });
       }
     }
     const state = preview();
+    if (edit.kind === "audioSettings") return;
     if (edit.kind === "select") state.selectedId = edit.id;
     if (edit.kind === "settings") state.settings = edit.settings;
     if (edit.kind === "favorite") {

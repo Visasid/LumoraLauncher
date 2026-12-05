@@ -125,14 +125,11 @@ test("home slots, settings and short launch return work together", async ({ page
   await expect(menu.getByText(/Открыть панораму|Об игре и запуске/)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Общие", exact: true }).click();
   const sort = page.getByLabel("Сортировка игр на главной");
   await expect(sort).toHaveValue("recent");
   await sort.selectOption("alphabetical");
-  const settingMenu = page.locator(".settings-panels");
-  const columns = () => settingMenu.evaluate(node => new Set([...node.children].map(panel => panel.getBoundingClientRect().left)).size);
-  expect(await columns()).toBeGreaterThan(1);
   await page.setViewportSize({ width: 960, height: 640 });
-  expect(await columns()).toBe(1);
   const startup = page.getByRole("checkbox", { name: "Запускать Lumora при входе в Windows" });
   await startup.check();
   await expect(startup).toBeChecked();
@@ -242,6 +239,7 @@ test("return leaves the open tab and restores results when the user refocuses Lu
 test("fast mode uses the same short timeline for the title and launch sound", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Запуск игр", exact: true }).click();
   await page.getByRole("button", { name: "Ускоренная", exact: true }).click();
   await page.getByRole("slider", { name: "Громкость запуска игры" }).press("End");
   await page.getByRole("slider", { name: "Громкость возвращения" }).press("Home");

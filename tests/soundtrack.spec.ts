@@ -91,6 +91,7 @@ test("previews and saves the selected Internet Archive format across display mod
   await page.goto("/");
   const invoke = (command: string) => page.evaluate(command => window.__TAURI_INTERNALS__.invoke(command), command);
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Музыка и звуки" }).click();
   await page.getByRole("button", { name: "Найти саундтрек" }).click();
   const dialog = page.getByRole("dialog", { name: "Браузер саундтреков" });
   await dialog.getByRole("textbox", { name: "Поиск саундтреков" }).fill("Маршрут");

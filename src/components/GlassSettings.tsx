@@ -3,6 +3,8 @@ import { Layers3, Play, RotateCcw } from "lucide-react";
 import { defaultGlass, glassProperties, useGlassLight } from "../lib/glass";
 import type { GlassPreferences } from "../lib/glass";
 import type { Settings } from "../lib/platform";
+import { useSettingsSectionActive } from "./SettingsView";
+import { resetIfChanged, SettingChoice, SettingRange, SettingSelect, SettingSwitch } from "./SettingControls";
 
 let edgeMap: string | undefined;
 function getEdgeMap() {
@@ -83,7 +85,8 @@ export function GlassSettings({ settings, images, accent, change }: {
   const image = images[background];
   const preview = useRef<HTMLDivElement>(null);
   const value = settings.glassMaterials;
-  const light = useGlassLight(preview, image, settings.glass && (value.contrast || value.brightDimming));
+  const active = useSettingsSectionActive();
+  const light = useGlassLight(preview, image, active && settings.glass && (value.contrast || value.brightDimming));
   const update = (next: GlassPreferences, glass = settings.glass) => change({ ...settings, glass, glassMaterials: next });
   const swatches = [
     ["frosted", "Матовое"], ["clear", "Прозрачное"], ["liquid", "Жидкое"], ["tinted", "Цветное"],
@@ -112,36 +115,25 @@ export function GlassSettings({ settings, images, accent, change }: {
         </button>)}
       </div>
     </div>
-    <label className="setting">
-      <span>Стеклянные панели</span>
-      <input className="switch" type="checkbox" checked={settings.glass} onChange={event => update(value, event.target.checked)} />
-    </label>
-    <div className="setting">
-      <span>Качество стекла</span>
-      <div className="segmented" role="group" aria-label="Качество стекла">
-        {levels.map(([quality, label]) => <button key={quality} aria-pressed={value.quality === quality && settings.glass}
-          onClick={() => update({ ...value, quality }, true)}>{label}</button>)}
-      </div>
-    </div>
-    <label className="setting">
-      <span>Общий стиль</span>
-      <select value={value.style} onChange={event => update({ ...value, style: event.target.value as GlassPreferences["style"] })}>
-        {styles.map(([style, label]) => <option value={style} key={style}>{label}</option>)}
-      </select>
-    </label>
-    {sliders.map(([key, label]) => <label className="setting" key={key}>
-      <span>{label}</span><span className="inline">
-        <input type="range" min="0" max="100" value={value[key]}
-          disabled={!settings.glass || (key === "refraction" && value.quality !== "advanced")}
-          onChange={event => update({ ...value, [key]: event.target.valueAsNumber })} />
-        <span className="setting-value" aria-hidden="true">{value[key]}%</span>
-      </span>
-    </label>)}
-    {switches.map(([key, label]) => <label className="setting" key={key}>
-      <span>{label}</span><input className="switch" type="checkbox" checked={value[key]}
+    <SettingSwitch label="Стеклянные панели" value={settings.glass} change={glass => update(value, glass)}
+      reset={settings.glass ? undefined : () => update(value, true)} />
+    <SettingChoice label="Качество стекла" options={levels} value={settings.glass ? value.quality : undefined}
+      change={quality => update({ ...value, quality }, true)}
+      reset={resetIfChanged(value.quality, defaultGlass.quality, quality => update({ ...value, quality }))} />
+    <SettingSelect label="Общий стиль" options={styles} value={value.style} change={style => update({ ...value, style })}
+      reset={resetIfChanged(value.style, defaultGlass.style, style => update({ ...value, style }))} />
+    {sliders.map(([key, label]) => {
+      const change = (amount: number) => update({ ...value, [key]: amount });
+      return <SettingRange key={key} label={label} value={value[key]} change={change}
+        disabled={!settings.glass || (key === "refraction" && value.quality !== "advanced")}
+        reset={resetIfChanged(value[key], defaultGlass[key], change)} />;
+    })}
+    {switches.map(([key, label]) => {
+      const change = (enabled: boolean) => update({ ...value, [key]: enabled });
+      return <SettingSwitch key={key} label={label} value={value[key]} change={change}
         disabled={!settings.glass || (key === "pointer" && value.quality === "lite")}
-        onChange={event => update({ ...value, [key]: event.target.checked })} />
-    </label>)}
+        reset={resetIfChanged(value[key], defaultGlass[key], change)} />;
+    })}
     <button type="button" className="secondary" onClick={() => update(defaultGlass, true)}>
       <RotateCcw /> Сбросить стеклянные материалы
     </button>

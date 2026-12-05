@@ -49,14 +49,19 @@ import type { GameAppearance } from "./lib/appearance";
 import { audio } from "./lib/audio";
 import type { AudioConfig } from "./lib/audio";
 import type { AssignCallback } from "./lib/soundtrack";
-import { SettingsView } from "./components/SettingsView";
+import { BasicSettings, searchShortcutLabels, SettingsView, useWindowsStartup } from "./components/SettingsView";
+import type { SettingsCategory, SettingsScreen } from "./components/SettingsView";
+import { AppearancePreview, LaunchPreview } from "./components/SettingsPreviews";
+import type { LaunchPreviewMode } from "./components/SettingsPreviews";
+import { settingsPreferences } from "./lib/settings";
+import type { PreferenceDefaults } from "./lib/settings";
 import { AboutLumora, UpdateInstalling, UpdateNotice } from "./components/UpdateView";
 import { updateStartup, useLumoraUpdate } from "./lib/update";
 import { Browse } from "./components/Browse";
 import { ArtworkStudio } from "./components/ArtworkStudio";
 import { ArtworkSettings } from "./components/ArtworkSettings";
 import { ArtImage } from "./components/ArtImage";
-import { AchievementSettings } from "./components/AchievementSettings";
+import { AchievementSettings, SteamSettings } from "./components/AchievementSettings";
 import { AchievementPanel } from "./components/AchievementPanel";
 import { AchievementToast, AchievementWidget } from "./components/AchievementWidgets";
 import { LaunchSettings, LaunchView, SessionRecap } from "./components/LaunchView";
@@ -77,8 +82,10 @@ import {
 } from "./components/LibraryEditor";
 import {
   changeLibrary,
+  defaults,
   demo,
   desktop,
+  flushSettings,
   loadLibrary,
   onLibraryChange,
   pickPath,
@@ -162,6 +169,16 @@ export function App() {
   const slot = useRef<HTMLSpanElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const settingsScreen = useRef<SettingsScreen>(null);
+  const [preferenceDefaults, setPreferenceDefaults] = useState<PreferenceDefaults>();
+  const [resetRevision, setResetRevision] = useState(0);
+  const [launchPreview, setLaunchPreview] = useState<LaunchPreviewMode>();
+  useEffect(() => {
+    if (!canManage || page !== "settings" || preferenceDefaults) return;
+    let active = true;
+    void settingsPreferences.defaults().then(value => { if (active && value) setPreferenceDefaults(value); }).catch(() => {});
+    return () => { active = false; };
+  }, [canManage, page, preferenceDefaults]);
   const modal = useRef<HTMLDialogElement>(null);
   const [systemReduced, setSystemReduced] = useState(() => matchMedia(motionPreference).matches);
   useEffect(() => {
@@ -526,6 +543,51 @@ export function App() {
   }, [overlay]);
   const warn = (e: unknown) =>
     setError("Не удалось сохранить изменение. " + String(e));
+  const startup = useWindowsStartup(warn, page === "settings" && canManage);
+
+  async function resetSettings(scope: SettingsCategory | "all") {
+    if (scope === "about" || scope === "all") await update.resetPreferences();
+    if (scope === "all" || scope === "general") {
+      if (canManage && startup.startup !== false) await startup.set(false);
+    }
+    if (canManage && (scope === "all" || scope === "music" || scope === "achievements")) {
+      await flushSettings();
+      const config = await settingsPreferences.reset(scope);
+      if (scope === "all") setData(current => ({ ...current, settings: defaults }));
+      if (config) {
+        setSound(config);
+        setResetRevision(value => value + 1);
+      }
+      if (scope !== "music") loadAchievements();
+      return;
+    }
+    const fields: Partial<Record<SettingsCategory, (keyof Settings)[]>> = {
+      general: ["homeSort"], interface: ["uiScale", "showWidgets"],
+      appearance: ["adaptiveColors", "liveBackgrounds", "parallax"],
+      glass: ["glass", "glassMaterials"],
+      animation: ["startup", "startupSound", "coverMotion", "transitions", "reducedMotion"],
+      launch: ["gameLaunch"],
+      controls: ["gamepadShortcut", "searchShortcut"],
+    };
+    const keys = scope === "all" ? Object.keys(defaults) : fields[scope] ?? [];
+    if (!keys.length) return;
+    const next = { ...settings, ...Object.fromEntries(keys.map(key => [key, defaults[key as keyof Settings]])) };
+    if (!offline) await persist({ kind: "settings", settings: next });
+    setData(current => ({ ...current, settings: next }));
+  }
+
+  function playLaunchCue(cue: LaunchPreviewMode) {
+    if (!canManage) return;
+    const launch = cue === "gameLaunch";
+    const level = launch ? settings.gameLaunch.launchVolume : settings.gameLaunch.returnVolume;
+    const timeline = launch ? launchMillis[settings.gameLaunch.mode] || launchMillis.fast : undefined;
+    void audio.cue(cue, level, timeline).catch(() => {});
+  }
+
+  function previewLaunch(cue: LaunchPreviewMode) {
+    setLaunchPreview(cue);
+    if (cue === "gameLaunch" ? settings.gameLaunch.launchSound : settings.gameLaunch.returnSound) playLaunchCue(cue);
+  }
   async function launch(g: Game) {
     if (!canManage || !data.library.entries[g.id]) {
       setOverlay("details");
@@ -673,6 +735,7 @@ export function App() {
       else if (lifecycle.recap) lifecycle.dismissRecap();
       else if (scope.matches(".launch-notice")) lifecycle.clearStatus();
       else if (query) setQuery("");
+      else if (page === "settings" && settingsScreen.current?.back()) return;
       else if (page !== "home") navigate("home");
       else void toggleGamepad();
       return;
@@ -689,6 +752,11 @@ export function App() {
     }
     if (scope !== host) return;
     if (command === "search") {
+      if (page === "settings") {
+        const field = host.querySelector<HTMLInputElement>("#settings-search");
+        if (field) { focusPad(field); setPadEdit(field); }
+        return;
+      }
       if (page !== "library") navigate("library");
       const input = search.current;
       if (input) requestAnimationFrame(() => { focusPad(input); setPadEdit(input); });
@@ -707,7 +775,7 @@ export function App() {
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.key === "F10" && ready && !e.repeat) {
+      if (e.key === settings.gamepadShortcut.toUpperCase() && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && ready && !e.repeat) {
         e.preventDefault();
         padCommand("mode");
         return;
@@ -749,9 +817,15 @@ export function App() {
         }
         return;
       }
-      if (overlay) return;
-      if (e.ctrlKey && e.code === "KeyF") {
+      if (overlay || document.querySelector("dialog[open]")) return;
+      const find = settings.searchShortcut === "f3" ? e.key === "F3" && !e.ctrlKey
+        : e.ctrlKey && e.code === (settings.searchShortcut === "ctrlf" ? "KeyF" : "KeyK");
+      if (find && !e.shiftKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
+        if (page === "settings") {
+          root.current?.querySelector<HTMLInputElement>("#settings-search")?.focus();
+          return;
+        }
         setPage("library");
         search.current?.focus();
         return;
@@ -874,7 +948,7 @@ export function App() {
                 setQuery(e.target.value);
               }}
             />
-            <kbd>Ctrl F</kbd>
+            <kbd>{searchShortcutLabels[settings.searchShortcut]}</kbd>
           </label>
           {!tv && <button
             className="icon"
@@ -885,7 +959,7 @@ export function App() {
           </button>}
           <button ref={modeButton} className="icon pad-mode-toggle" data-pad-id="mode"
             aria-label={tv ? "Выйти из режима геймпада" : "Режим геймпада"}
-            title={tv ? "Рабочий стол · F10" : "Режим геймпада · F10"} onClick={() => void toggleGamepad()}>
+            title={(tv ? "Рабочий стол" : "Режим геймпада") + " · " + settings.gamepadShortcut.toUpperCase()} onClick={() => void toggleGamepad()}>
             <Gamepad2 />
           </button>
         </div>
@@ -953,68 +1027,47 @@ export function App() {
           </main>
         )
       ) : page === "settings" ? (
-        <SettingsView
-          settings={settings}
-          change={changeSettings}
-          about={<AboutLumora update={update} runningGame={runningGame} focus={focusUpdate} />}
-          replay={() => {
+        <SettingsView ref={settingsScreen} focusAbout={focusUpdate} reset={resetSettings} panels={{
+          about: <AboutLumora update={update} runningGame={runningGame} focus={focusUpdate} />,
+          general: <BasicSettings section="general" settings={settings} change={changeSettings} {...startup} />,
+          interface: <BasicSettings section="interface" settings={settings} change={changeSettings} />,
+          appearance: <BasicSettings section="appearance" settings={settings} change={changeSettings}>
+            <AppearancePreview game={game} hero={hero} settings={settings}
+              accent={settings.adaptiveColors ? options.accent ?? derivedAccent ?? game.accent : "#c4b5fd"} />
+          </BasicSettings>,
+          glass: <GlassSettings settings={settings} change={changeSettings}
+            images={{ current: hero, light: "/art/western.webp", dark: "/art/horror.webp" }}
+            accent={options.accent ?? (settings.adaptiveColors ? derivedAccent ?? game.accent : "#c4b5fd")} />,
+          animation: <BasicSettings section="animation" settings={settings} change={changeSettings} replay={() => {
             setSkip(false);
             setBoot(true);
             if (settings.startupSound) playStartup();
-          }}
-        >
-          <GlassSettings settings={settings} change={changeSettings}
-            images={{ current: hero, light: "/art/western.webp", dark: "/art/horror.webp" }}
-            accent={options.accent ?? (settings.adaptiveColors ? derivedAccent ?? game.accent : "#c4b5fd")} />
-          <LaunchSettings value={settings.gameLaunch} change={gameLaunch => changeSettings({ ...settings, gameLaunch })}
-            preview={cue => {
-              if (!canManage) return;
-              const launch = cue === "gameLaunch";
-              const level = launch ? settings.gameLaunch.launchVolume : settings.gameLaunch.returnVolume;
-              const timeline = launch ? launchMillis[settings.gameLaunch.mode] || launchMillis.fast : undefined;
-              void audio.cue(cue, level, timeline).catch(() => {});
-            }} />
-          {canManage && achievementOverview && (
-            <AchievementSettings preferences={achievementOverview.preferences} />
-          )}
-          {canManage && sound && <Suspense fallback={null}><MusicSettings value={sound} update={setSound} assigned={musicAssigned} /></Suspense>}
-          {canManage && (
-            <ArtworkSettings
-              hasKey={hasArtKey}
-              changeKey={setHasArtKey}
-              coverMotion={settings.coverMotion}
-              changeMotion={(value) =>
-                changeSettings({ ...settings, coverMotion: value })
-              }
-            />
-          )}
-          {canManage && (
-            <div className="settings-panel">
-              <h2>Резервная копия библиотеки</h2>
-              <div className="backup-tools">
-                <button
-                  className="secondary"
-                  onClick={() => void transfer(false).catch(warn)}
-                >
-                  Экспортировать копию
-                </button>
-                <button
-                  className="secondary"
-                  onClick={() =>
-                    setConfirm({
-                      title: "Восстановить библиотеку?",
-                      message:
-                        "Импорт копии заменит список игр, коллекции, статистику и настройки.",
-                      run: () => transfer(true),
-                    })
-                  }
-                >
-                  Импортировать копию
-                </button>
-              </div>
+          }} />,
+          launch: <LaunchSettings value={settings.gameLaunch} change={gameLaunch => changeSettings({ ...settings, gameLaunch })}
+            preview={playLaunchCue} previewAnimation={previewLaunch} />,
+          achievements: canManage && achievementOverview ? <AchievementSettings preferences={achievementOverview.preferences}
+            standard={preferenceDefaults?.achievements} /> : undefined,
+          controls: <BasicSettings section="controls" settings={settings} change={changeSettings}>
+            <button className="secondary" onClick={() => void toggleGamepad()}>{tv ? "Перейти на рабочий стол" : "Включить Gamepad Mode"}</button>
+          </BasicSettings>,
+          music: canManage && sound ? <Suspense fallback={null}><MusicSettings key={resetRevision} value={sound}
+            standard={preferenceDefaults} update={setSound} assigned={musicAssigned} /></Suspense> : undefined,
+          integrations: canManage ? <>
+            <ArtworkSettings hasKey={hasArtKey} changeKey={setHasArtKey} />
+            <SteamSettings />
+          </> : undefined,
+          data: canManage ? <section className="settings-panel">
+            <h2>Резервная копия библиотеки</h2>
+            <div className="backup-tools">
+              <button className="secondary" onClick={() => void transfer(false).catch(warn)}>Экспортировать копию</button>
+              <button className="secondary" onClick={() => setConfirm({
+                title: "Восстановить библиотеку?",
+                message: "Импорт копии заменит список игр, коллекции, статистику и настройки.",
+                run: () => transfer(true),
+              })}>Импортировать копию</button>
             </div>
-          )}
-        </SettingsView>
+          </section> : undefined,
+        }} />
       ) : page === "stats" ? (
         <Suspense fallback={<section className="page" role="status">Загружаем статистику…</section>}>
           <StatsView games={data.games} library={data.library} artwork={data.artwork} selected={game}
@@ -1358,6 +1411,11 @@ export function App() {
         setFocusUpdate(true);
       }} />}
       <UpdateInstalling update={update} />
+      {launchPreview && <LaunchPreview kind={launchPreview} game={game} hero={hero}
+        logo={artUrl(data.artwork[game.id]?.assets.logo?.file)} settings={settings}
+        close={() => setLaunchPreview(undefined)} sound={cue => {
+          if (cue === "gameLaunch" ? settings.gameLaunch.launchSound : settings.gameLaunch.returnSound) playLaunchCue(cue);
+        }} />}
       {lifecycle.operation && !lifecycle.sceneDismissed && (
         <LaunchView status={lifecycle.operation.status} game={lifecycle.operation.game}
           logo={artUrl(data.artwork[lifecycle.operation.game.id]?.assets.logo?.file)}
@@ -1387,6 +1445,7 @@ export function App() {
         </div>
       )}
       {tv && !boot && (!scene || lifecycle.waiting) && <GamepadHints style={padStyle} scoped={padScopeOpen}
+        settings={page === "settings"}
         gameActions={page === "home" && homeGames.length > 0 || page === "library" || page === "collections"}
         waiting={lifecycle.waiting} exit={() => void toggleGamepad()} />}
       {tv && padEdit && <GamepadEditor target={padEdit} close={() => setPadEdit(undefined)} commit={value => {

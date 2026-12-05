@@ -20,9 +20,9 @@ mod process;
 mod soundtrack_catalog;
 mod soundtrack_library;
 mod soundtrack_transfer;
+mod statistics;
 mod steam_originals;
 mod steamgrid;
-mod statistics;
 #[cfg(windows)]
 mod update;
 mod windows_startup;
@@ -55,7 +55,11 @@ async fn with_database<T: Send + 'static>(
             .lock()
             .map_err(|_| "Хранилище временно недоступно.".to_string())?;
         #[cfg(windows)]
-        if state.updates.installing.load(std::sync::atomic::Ordering::Acquire) {
+        if state
+            .updates
+            .installing
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
             return Err("Lumora готовится к перезапуску.".into());
         }
         if guard.is_none() {
@@ -117,6 +121,70 @@ async fn save_settings(
     with_database(state.inner().clone(), move |db| db.save_settings(&settings)).await
 }
 
+#[derive(serde::Serialize)]
+struct PreferenceDefaults {
+    audio: audio::Settings,
+    achievements: achievements::Preferences,
+    archive: soundtrack_library::Preferences,
+}
+
+#[tauri::command]
+fn preference_defaults() -> PreferenceDefaults {
+    PreferenceDefaults {
+        audio: Default::default(),
+        achievements: Default::default(),
+        archive: Default::default(),
+    }
+}
+
+#[derive(serde::Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum PreferenceScope {
+    All,
+    Music,
+    Achievements,
+}
+
+#[tauri::command]
+async fn reset_preferences(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+    scope: PreferenceScope,
+) -> Result<Option<audio::AudioConfig>, String> {
+    let reset_achievements = scope != PreferenceScope::Music;
+    let config = with_database(state.inner().clone(), move |db| {
+        let transaction = db
+            .connection
+            .unchecked_transaction()
+            .map_err(library::text_error)?;
+        if scope == PreferenceScope::All {
+            db.save_settings(&Settings::default())?;
+        }
+        if reset_achievements {
+            db.write_json("achievements", &achievements::Preferences::default())?;
+        }
+        let audio = if scope != PreferenceScope::Achievements {
+            let mut config = db.audio_config()?;
+            config.settings = audio::Settings::default();
+            db.write_json(audio::CONFIG_KEY, &config)?;
+            db.write_json(
+                soundtrack_library::SETTINGS,
+                &soundtrack_library::Preferences::default(),
+            )?;
+            Some(config)
+        } else {
+            None
+        };
+        transaction.commit().map_err(library::text_error)?;
+        Ok(audio)
+    })
+    .await?;
+    if reset_achievements {
+        achievement_commands::emit(&app, None, vec![]);
+    }
+    Ok(config)
+}
+
 pub fn run() {
     #[cfg(windows)]
     if update::apply_mode() {
@@ -166,7 +234,11 @@ pub fn run() {
                 let updates = (|| {
                     let database = state.database.lock().ok()?;
                     #[cfg(windows)]
-                    if state.updates.installing.load(std::sync::atomic::Ordering::Acquire) {
+                    if state
+                        .updates
+                        .installing
+                        .load(std::sync::atomic::Ordering::Acquire)
+                    {
                         return None;
                     }
                     let db = database.as_ref()?;
@@ -231,11 +303,14 @@ pub fn run() {
             select_game,
             set_favorite,
             save_settings,
+            preference_defaults,
+            reset_preferences,
             appearance::appearance_save,
             appearance::appearance_palette,
             appearance::appearance_video,
             audio::audio_config,
             audio::audio_save,
+            audio::audio_save_settings,
             audio::audio_save_game,
             audio::audio_pick,
             audio::audio_scene,

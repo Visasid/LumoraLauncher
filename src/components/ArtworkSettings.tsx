@@ -1,18 +1,13 @@
 import { useState } from "react";
 import { KeyRound } from "lucide-react";
 import { artClean, artSetKey, artTestKey } from "../lib/artwork";
-import type { Settings } from "../lib/platform";
 
 export function ArtworkSettings({
   hasKey,
   changeKey,
-  coverMotion,
-  changeMotion,
 }: {
   hasKey: boolean;
   changeKey: (v: boolean) => void;
-  coverMotion: Settings["coverMotion"];
-  changeMotion: (value: Settings["coverMotion"]) => void;
 }) {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -33,7 +28,7 @@ export function ArtworkSettings({
   return (
     <div className="settings-panel art-settings">
       <h2>
-        <KeyRound /> SteamGridDB и обложки
+        <KeyRound /> SteamGridDB
       </h2>
       <p>
         {hasKey
@@ -102,20 +97,6 @@ export function ArtworkSettings({
           )}
         </div>
       </form>
-      <label className="setting">
-        <span>Анимация обложек</span>
-        <select
-          aria-label="Анимация обложек"
-          value={coverMotion}
-          onChange={(e) =>
-            changeMotion(e.target.value as Settings["coverMotion"])
-          }
-        >
-          <option value="off">Выключено</option>
-          <option value="selected">Только выбранная игра</option>
-          <option value="visible">Все видимые игры</option>
-        </select>
-      </label>
       <button
         className="secondary"
         disabled={busy}

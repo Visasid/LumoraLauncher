@@ -223,6 +223,17 @@ pub async fn audio_save(state: State<'_, AppState>, value: AudioConfig) -> Resul
 }
 
 #[tauri::command]
+pub async fn audio_save_settings(state: State<'_, AppState>, value: Settings) -> Result<()> {
+    value.validate()?;
+    with_database(state.inner().clone(), move |db| {
+        let mut config = db.audio_config()?;
+        config.settings = value;
+        db.write_json(CONFIG_KEY, &config)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn audio_save_game(
     state: State<'_, AppState>,
     id: String,

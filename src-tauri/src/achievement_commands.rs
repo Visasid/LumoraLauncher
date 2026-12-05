@@ -58,7 +58,7 @@ struct Update {
     awards: Vec<Award>,
 }
 
-fn emit(app: &AppHandle, game: Option<String>, awards: Vec<Award>) {
+pub(crate) fn emit(app: &AppHandle, game: Option<String>, awards: Vec<Award>) {
     let _ = app.emit("achievements-changed", Update { game, awards });
 }
 fn rarity(percent: Option<f64>) -> u32 {

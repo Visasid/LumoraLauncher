@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, BookOpen, Music2, Plus, Search, Trash2 } from "lucide-react";
+import { flushSettings, persist } from "../lib/platform";
+import type { PreferenceDefaults } from "../lib/settings";
+import { resetIfChanged, SettingRange, SettingSelect, SettingSwitch } from "./SettingControls";
+import { useSettingsSectionActive } from "./SettingsView";
 import { audio, emptyPlaylist } from "../lib/audio";
-import type { AudioConfig, AudioStatus, Playlist } from "../lib/audio";
+import type { AudioConfig, AudioSettings, AudioStatus, Playlist } from "../lib/audio";
 import type { GameAppearance } from "../lib/appearance";
 import { music, appendTracks, formats } from "../lib/soundtrack";
-import type { AssignCallback, Category, Format, Placement, ProviderSettings } from "../lib/soundtrack";
+import type { AssignCallback, Category, Placement, ProviderSettings } from "../lib/soundtrack";
 import { SoundtrackBrowser } from "./SoundtrackBrowser";
 
 function PlaylistFields({ value, change, disabled, browse, game = false, builtin = false }: {
@@ -48,7 +52,7 @@ function PlaylistFields({ value, change, disabled, browse, game = false, builtin
       <input className="switch" type="checkbox" checked={value.repeat} disabled={value.order === "repeatTrack"}
         onChange={e => change({ ...value, repeat: e.target.checked })} />
     </label>
-    {game && <Volume label="Громкость музыки игры" value={value.volume} change={volume => change({ ...value, volume })} />}
+    {game && <SettingRange label="Громкость музыки игры" value={value.volume} change={volume => change({ ...value, volume })} />}
     {value.tracks.length ? <ol className="music-tracks">
       {value.tracks.map((track, index) => <li key={track.file}>
         <span className="music-track-title">{track.title}
@@ -87,15 +91,6 @@ function PlaylistFields({ value, change, disabled, browse, game = false, builtin
   </fieldset>;
 }
 
-function Volume({ label, value, change }: { label: string; value: number; change: (value: number) => void }) {
-  return <label className="setting">
-    <span>{label}</span>
-    <span className="inline">
-      <input type="range" min={0} max={100} value={value} onChange={e => change(e.target.valueAsNumber)} />
-      <span className="setting-value" aria-hidden="true">{value}%</span>
-    </span>
-  </label>;
-}
 
 const switches = [
   ["musicEnabled", "Фоновая музыка"],
@@ -106,7 +101,7 @@ const switches = [
   ["rememberPosition", "Продолжать с прежней позиции"],
 ] as const;
 
-function ProviderControls() {
+function ProviderControls({ standard }: { standard?: ProviderSettings }) {
   const [prefs, setPrefs] = useState<ProviderSettings>();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -137,31 +132,22 @@ function ProviderControls() {
     } catch (problem) { setError(String(problem)); }
     finally { ticket.current = undefined; setBusy(false); }
   }
+  function field<K extends keyof ProviderSettings>(current: ProviderSettings, key: K) {
+    const change = (value: ProviderSettings[K]) => setPrefs({ ...current, [key]: value });
+    return { value: current[key], change, disabled: busy, reset: !busy && standard ? resetIfChanged(current[key], standard[key], change) : undefined };
+  }
   return <details className="game-appearance-settings">
     <summary><Music2 /> Internet Archive</summary>
     {prefs && <>
-      <label className="setting">
-        <span>Искать саундтреки в Internet Archive</span><input type="checkbox" className="switch" checked={prefs.archive}
-          onChange={event => setPrefs({ ...prefs, archive: event.target.checked })} disabled={busy} />
-      </label>
-      <Volume label="Громкость предпрослушивания по умолчанию" value={prefs.previewVolume}
-        change={previewVolume => setPrefs({ ...prefs, previewVolume })} />
-      <label className="setting"><span>Предпочтительный формат</span>
-        <select value={prefs.preferredFormat} onChange={event => setPrefs({ ...prefs, preferredFormat: event.target.value as Format })}>
-          {formats.map(format => <option value={format} key={format}>{format.toUpperCase()}</option>)}</select>
-      </label>
-      <label className="setting"><span>Параллельные загрузки</span>
-        <select value={prefs.parallelDownloads} onChange={event => setPrefs({ ...prefs, parallelDownloads: Number(event.target.value) })}>
-          {[1, 2, 3].map(value => <option value={value} key={value}>{value}</option>)}</select>
-      </label>
-      <label className="setting"><span>Кеш одного предпрослушивания</span>
-        <select value={prefs.cacheMib} onChange={event => setPrefs({ ...prefs, cacheMib: Number(event.target.value) })}>
-          {[8, 16, 32, 48, 64, 100].map(value => <option value={value} key={value}>{value} МиБ</option>)}</select>
-      </label>
-      <label className="setting"><span>Очищать оставшиеся временные файлы</span>
-        <input type="checkbox" className="switch" checked={prefs.autoCleanup}
-          onChange={event => setPrefs({ ...prefs, autoCleanup: event.target.checked })} />
-      </label>
+      <SettingSwitch label="Искать саундтреки в Internet Archive" {...field(prefs, "archive")} />
+      <SettingRange label="Громкость предпрослушивания по умолчанию" {...field(prefs, "previewVolume")} />
+      <SettingSelect label="Предпочтительный формат" {...field(prefs, "preferredFormat")}
+        options={formats.map(format => [format, format.toUpperCase()])} />
+      <SettingSelect label="Параллельные загрузки" {...field(prefs, "parallelDownloads")}
+        options={[1, 2, 3].map(value => [value, String(value)])} />
+      <SettingSelect label="Кеш одного предпрослушивания" {...field(prefs, "cacheMib")}
+        options={[8, 16, 32, 48, 64, 100].map(value => [value, value + " МиБ"])} />
+      <SettingSwitch label="Очищать оставшиеся временные файлы" {...field(prefs, "autoCleanup")} />
       <div className="soundtrack-actions">
         <button type="button" className="secondary" disabled={busy} onClick={() => void save()}>Сохранить</button>
         <button type="button" className="secondary" disabled={busy || !prefs.archive}
@@ -173,8 +159,8 @@ function ProviderControls() {
   </details>;
 }
 
-export function MusicSettings({ value, update, assigned }: {
-  value: AudioConfig; update: (config: AudioConfig) => void; assigned: AssignCallback;
+export function MusicSettings({ value, update, assigned, standard }: {
+  value: AudioConfig; standard?: PreferenceDefaults; update: (config: AudioConfig) => void; assigned: AssignCallback;
 }) {
   const [draft, setDraft] = useState(value);
   const [audioState, setAudioState] = useState<AudioStatus>();
@@ -183,19 +169,33 @@ export function MusicSettings({ value, update, assigned }: {
   const [busy, setBusy] = useState(false);
   const [browser, setBrowser] = useState<Category>();
 
+  const activeSection = useSettingsSectionActive();
   useEffect(() => {
+    if (!activeSection) return;
     let active = true;
     const refresh = () => void audio.status().then(status => active && setAudioState(status)).catch(() => {});
     refresh();
     const interval = window.setInterval(refresh, 1200);
     return () => { active = false; window.clearInterval(interval); };
-  }, []);
+  }, [activeSection]);
 
+  function field<K extends keyof AudioSettings>(key: K) {
+    const change = (next: AudioSettings[K]) => {
+      const settings = { ...draft.settings, [key]: next };
+      setDraft(current => ({ ...current, settings }));
+      update({ ...value, settings });
+      setError("");
+      void persist({ kind: "audioSettings", value: settings }).catch(problem => setError(String(problem)));
+    };
+    return { value: draft.settings[key], change, disabled: busy,
+      reset: !busy && standard ? resetIfChanged(draft.settings[key], standard.audio[key], change) : undefined };
+  }
   async function save() {
     setBusy(true);
     setError("");
     setStatus("");
     try {
+      await flushSettings();
       await audio.save(draft);
       update(draft);
       setStatus("Настройки звука сохранены.");
@@ -209,6 +209,7 @@ export function MusicSettings({ value, update, assigned }: {
       return;
     }
     const next = { ...draft, playlist: appendTracks(draft.playlist, tracks) };
+    await flushSettings();
     await audio.save(next);
     setDraft(next);
     update(next);
@@ -218,25 +219,16 @@ export function MusicSettings({ value, update, assigned }: {
     <h2 id="music-title"><Music2 /> Музыка и звуки</h2>
     {audioState?.track && <p className="settings-hint">{audioState.playing ? "Сейчас играет" : "На паузе"} · {audioState.track}</p>}
     <form onSubmit={event => { event.preventDefault(); void save(); }}>
-      {switches.map(([field, label]) => <label className="setting" key={field}>
-        <span>{label}</span>
-        <input className="switch" type="checkbox" checked={draft.settings[field]}
-          onChange={e => setDraft({ ...draft, settings: { ...draft.settings, [field]: e.target.checked } })} />
-      </label>)}
-      <Volume label="Громкость музыки" value={draft.settings.musicVolume}
-        change={musicVolume => setDraft({ ...draft, settings: { ...draft.settings, musicVolume } })} />
-      <Volume label="Громкость интерфейса" value={draft.settings.uiVolume}
-        change={uiVolume => setDraft({ ...draft, settings: { ...draft.settings, uiVolume } })} />
-      <Volume label="Громкость звука запуска" value={draft.settings.startupVolume}
-        change={startupVolume => setDraft({ ...draft, settings: { ...draft.settings, startupVolume } })} />
-      <label className="setting">
-        <span>Переход между композициями</span>
-        <span className="inline">
-          <input type="range" min={0} max={3500} step={100} value={draft.settings.fadeMs}
-            onChange={e => setDraft({ ...draft, settings: { ...draft.settings, fadeMs: e.target.valueAsNumber } })} />
-          <span className="setting-value" aria-hidden="true">{(draft.settings.fadeMs / 1000).toLocaleString("ru-RU")} с</span>
-        </span>
-      </label>
+      {switches.map(([key, label]) => <SettingSwitch key={key} label={label} {...field(key)} />)}
+      <SettingRange label="Громкость музыки" {...field("musicVolume")} />
+      <SettingRange label="Громкость интерфейса" {...field("uiVolume")} />
+      <SettingRange label="Громкость звука запуска" {...field("startupVolume")} />
+      <SettingRange label="Переход между композициями" max={3500} step={100} unit=" мс" {...field("fadeMs")} />
+      <div className="settings-actions">
+        <button type="button" className="secondary" onClick={() => void audio.cue("select", draft.settings.uiVolume).catch(setError)}>
+          Прослушать звук интерфейса
+        </button>
+      </div>
       <h3>Общий плейлист</h3>
       <PlaylistFields value={draft.playlist} change={playlist => setDraft({ ...draft, playlist })} disabled={busy}
         builtin={draft.settings.builtinMusic} browse={setBrowser} />
@@ -244,7 +236,7 @@ export function MusicSettings({ value, update, assigned }: {
         <button type="submit" className="secondary" disabled={busy}>Сохранить настройки звука</button>
       </div>
     </form>
-    <ProviderControls />
+    <ProviderControls standard={standard?.archive} />
     {(error || audioState?.error) && <p className="editor-error" role="alert">{error || audioState?.error}</p>}
     {status && <p className="art-status" role="status">{status}</p>}
     {browser && <SoundtrackBrowser initialCategory={browser} close={() => setBrowser(undefined)}

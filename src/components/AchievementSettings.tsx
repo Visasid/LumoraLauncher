@@ -1,7 +1,10 @@
 import { Trophy } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { achievements, rarityLabels } from "../lib/achievements";
 import type { Preferences, SteamConnection } from "../lib/achievements";
+import { resetIfChanged, SettingField, SettingRange, SettingSelect, SettingSwitch } from "./SettingControls";
+import { AchievementToast } from "./AchievementWidgets";
+import { useSettingsSectionActive } from "./SettingsView";
 
 const displayOptions = [
   ["enabled", "Система достижений"],
@@ -38,15 +41,85 @@ type NumberOption = readonly [
   max: number,
 ];
 
-export function AchievementSettings({ preferences }: { preferences: Preferences }) {
+export function AchievementSettings({ preferences, standard }: { preferences: Preferences; standard?: Preferences }) {
   const [draft, setDraft] = useState(preferences);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [preview, setPreview] = useState(false);
+  const lastSaved = useRef(preferences);
+  const active = useSettingsSectionActive();
+  const dismiss = useCallback(() => setPreview(false), []);
+  useEffect(() => {
+    if (JSON.stringify(lastSaved.current) === JSON.stringify(preferences)) return;
+    lastSaved.current = preferences;
+    setDraft(preferences);
+  }, [preferences]);
+  useEffect(() => { if (!active) dismiss(); }, [active, dismiss]);
+  function field<K extends keyof Preferences>(key: K) {
+    const change = (value: Preferences[K]) => setDraft(current => ({ ...current, [key]: value }));
+    return { value: draft[key], change, reset: standard && resetIfChanged(draft[key], standard[key], change) };
+  }
+  const switchRow = ([key, label]: SwitchOption) => <SettingSwitch key={key} label={label} {...field(key)} />;
+  const numberRow = ([key, label, min, max]: NumberOption) => {
+    const control = field(key);
+    return <SettingField key={key} label={label} reset={control.reset}>{id =>
+      <input id={id} type="number" required min={min} max={max}
+        value={Number.isNaN(control.value) ? "" : control.value}
+        onChange={e => control.change(e.target.valueAsNumber)} />
+    }</SettingField>;
+  };
+
+  return (
+    <section className="settings-panel" aria-labelledby="achievement-settings-title">
+      <h2 id="achievement-settings-title"><Trophy /> Достижения</h2>
+      <form onSubmit={e => {
+        e.preventDefault();
+        setError("");
+        setStatus("");
+        void achievements.preferences(draft)
+          .then(() => setStatus("Настройки сохранены."))
+          .catch(e => setError(String(e)));
+      }}>
+        {displayOptions.map(switchRow)}
+
+        <h3>Синхронизация</h3>
+        {syncOptions.map(switchRow)}
+        {intervals.map(numberRow)}
+
+        <h3>Уведомления</h3>
+        {notificationOptions.map(switchRow)}
+        {numberRow(["toastSeconds", "Длительность уведомления, с", 3, 15])}
+        <SettingRange label="Громкость уведомлений" {...field("volume")} />
+        <SettingSelect label="Положение уведомлений" {...field("toastPosition")} options={[
+          ["bottomRight", "Справа снизу"], ["bottomLeft", "Слева снизу"],
+          ["topRight", "Справа сверху"], ["topLeft", "Слева сверху"],
+        ]} />
+        <SettingSelect label="Минимальная редкость" {...field("minimumRarity")}
+          options={[[0, "Любая"], ...rarityLabels.slice(1).map((label, i) => [i + 1, label] as const)]} />
+        <button className="secondary" type="button" onClick={() => setPreview(true)}>Предпросмотр уведомления</button>
+        <div className="settings-actions">
+          <button className="secondary" type="submit">Сохранить настройки достижений</button>
+        </div>
+      </form>
+
+      {error && <p role="alert" className="editor-error">{error}</p>}
+      {status && <p role="status" className="art-status">{status}</p>}
+      {preview && <AchievementToast awards={sampleAward} preferences={{ ...draft, toastSeconds: draft.toastSeconds || 6 }}
+        glass glassStyle={{}} foreground preview dismiss={dismiss} />}
+    </section>
+  );
+}
+
+const sampleAward = [{ id: 0, gameId: "", gameTitle: "Lumora", title: "Первое достижение",
+  description: "Предпросмотр уведомления", rarity: 8, completed: false }];
+
+export function SteamSettings() {
   const [connection, setConnection] = useState<SteamConnection>();
   const [account, setAccount] = useState("");
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  useEffect(() => setDraft(preferences), [preferences]);
   useEffect(() => {
     let current = true;
     void achievements.connection().then(value => {
@@ -74,86 +147,10 @@ export function AchievementSettings({ preferences }: { preferences: Preferences 
     }
   }
 
-  const switchRow = ([field, label]: SwitchOption) => (
-    <label className="setting" key={field}>
-      <span>{label}</span>
-      <input
-        className="switch"
-        type="checkbox"
-        checked={draft[field]}
-        onChange={e => setDraft({ ...draft, [field]: e.target.checked })}
-      />
-    </label>
-  );
-  const numberRow = ([field, label, min, max]: NumberOption) => (
-    <label className="setting" key={field}>
-      <span>{label}</span>
-      <input
-        type="number"
-        required
-        min={min}
-        max={max}
-        value={Number.isNaN(draft[field]) ? "" : draft[field]}
-        onChange={e => setDraft({ ...draft, [field]: e.target.valueAsNumber })}
-      />
-    </label>
-  );
 
   return (
-    <section className="settings-panel" aria-labelledby="achievement-settings-title">
-      <h2 id="achievement-settings-title"><Trophy /> Достижения</h2>
-      <form onSubmit={e => {
-        e.preventDefault();
-        setError("");
-        setStatus("");
-        void achievements.preferences(draft)
-          .then(() => setStatus("Настройки сохранены."))
-          .catch(e => setError(String(e)));
-      }}>
-        {displayOptions.map(switchRow)}
-
-        <h3>Синхронизация</h3>
-        {syncOptions.map(switchRow)}
-        {intervals.map(numberRow)}
-
-        <h3>Уведомления</h3>
-        {notificationOptions.map(switchRow)}
-        {numberRow(["toastSeconds", "Длительность уведомления, с", 3, 15])}
-        <label className="setting">
-          <span>Громкость уведомлений</span>
-          <span className="inline">
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={draft.volume}
-              onChange={e => setDraft({ ...draft, volume: e.target.valueAsNumber })}
-            />
-            <span className="setting-value" aria-hidden="true">{draft.volume}%</span>
-          </span>
-        </label>
-        <label className="setting">
-          <span>Положение уведомлений</span>
-          <select value={draft.toastPosition} onChange={e => setDraft({ ...draft, toastPosition: e.target.value })}>
-            <option value="bottomRight">Справа снизу</option>
-            <option value="bottomLeft">Слева снизу</option>
-            <option value="topRight">Справа сверху</option>
-            <option value="topLeft">Слева сверху</option>
-          </select>
-        </label>
-        <label className="setting">
-          <span>Минимальная редкость</span>
-          <select value={draft.minimumRarity} onChange={e => setDraft({ ...draft, minimumRarity: Number(e.target.value) })}>
-            <option value={0}>Любая</option>
-            {rarityLabels.slice(1).map((label, i) => <option value={i + 1} key={label}>{label}</option>)}
-          </select>
-        </label>
-        <div className="settings-actions">
-          <button className="secondary" type="submit">Сохранить настройки достижений</button>
-        </div>
-      </form>
-
-      <h3>Подключение Steam</h3>
+    <section className="settings-panel">
+      <h2><Trophy /> Подключение Steam</h2>
       <p className="settings-hint">{connection?.config.enabled && connection.hasKey
         ? "Steam подключён."
         : "Укажите SteamID64 и личный ключ Steam Web API."}</p>

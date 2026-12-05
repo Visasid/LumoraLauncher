@@ -45,6 +45,28 @@ pub struct Settings {
     pub ui_scale: u16,
     #[serde(default)]
     pub game_launch: crate::game_launch::Preferences,
+    #[serde(default)]
+    pub gamepad_shortcut: GamepadShortcut,
+    #[serde(default)]
+    pub search_shortcut: SearchShortcut,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum GamepadShortcut {
+    F8,
+    F9,
+    #[default]
+    F10,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchShortcut {
+    #[default]
+    CtrlF,
+    CtrlK,
+    F3,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -97,6 +119,8 @@ impl Default for Settings {
             live_backgrounds: true,
             ui_scale: 100,
             game_launch: Default::default(),
+            gamepad_shortcut: Default::default(),
+            search_shortcut: Default::default(),
         }
     }
 }
@@ -203,17 +227,23 @@ impl Database {
         }
         if version < 6 {
             let transaction = connection.transaction().map_err(|e| e.to_string())?;
-            transaction.execute_batch(MIGRATION_6).map_err(|e| e.to_string())?;
+            transaction
+                .execute_batch(MIGRATION_6)
+                .map_err(|e| e.to_string())?;
             transaction.commit().map_err(|e| e.to_string())?;
         }
         if version < 7 {
             let transaction = connection.transaction().map_err(|e| e.to_string())?;
-            transaction.execute_batch(MIGRATION_7).map_err(|e| e.to_string())?;
+            transaction
+                .execute_batch(MIGRATION_7)
+                .map_err(|e| e.to_string())?;
             transaction.commit().map_err(|e| e.to_string())?;
         }
         if version < 8 {
             let transaction = connection.transaction().map_err(|e| e.to_string())?;
-            transaction.execute_batch(MIGRATION_8).map_err(|e| e.to_string())?;
+            transaction
+                .execute_batch(MIGRATION_8)
+                .map_err(|e| e.to_string())?;
             transaction.commit().map_err(|e| e.to_string())?;
         }
         Ok(Self { connection })

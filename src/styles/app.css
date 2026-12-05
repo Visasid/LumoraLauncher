@@ -998,18 +998,6 @@ kbd {
 .empty p {
   margin-top: 0.4em;
 }
-.settings-panels {
-  column-width: 29em;
-  column-gap: 16px;
-  max-width: 1680px;
-}
-.settings-panels > .settings-panel {
-  display: inline-block;
-  width: 100%;
-  vertical-align: top;
-  break-inside: avoid;
-  margin-bottom: 16px;
-}
 .settings-panel h2 {
   margin: 0 0 0.6em;
 }
@@ -1017,8 +1005,6 @@ kbd {
   margin: 1.35em 0 0.55em;
   font-weight: 600;
 }
-.quality-setting { flex-wrap: wrap; }
-.quality-setting .segmented { flex-wrap: wrap; }
 .settings-hint {
   margin-bottom: 0.7em;
   color: var(--muted);

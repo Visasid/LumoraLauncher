@@ -20,7 +20,7 @@ use std::{
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
-const SETTINGS: &str = "music_providers";
+pub(crate) const SETTINGS: &str = "music_providers";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]

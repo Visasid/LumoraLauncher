@@ -3,6 +3,8 @@ import { AlertCircle, Gamepad2, House, Play, Settings2, Trophy, X } from "lucide
 import { motion } from "motion/react";
 import { appDate, playTime } from "../lib/platform";
 import type { Game, Startup } from "../lib/platform";
+import { launchDefaults } from "../lib/gameLaunch";
+import { resetIfChanged, SettingChoice, SettingRange, SettingSwitch } from "./SettingControls";
 import type { LaunchPreferences, LaunchStatus, Recap } from "../lib/gameLaunch";
 import { rarityLabels, rarityRank } from "../lib/achievements";
 import type { Preferences } from "../lib/achievements";
@@ -147,9 +149,10 @@ export function SessionRecap({ recap, title, cover, fallback, accent, smooth, au
   );
 }
 
-export function LaunchSettings({ value, change, preview }: {
+export function LaunchSettings({ value, change, preview, previewAnimation }: {
   value: LaunchPreferences; change: (next: LaunchPreferences) => void;
   preview: (which: "gameLaunch" | "gameReturn") => void;
+  previewAnimation: (which: "gameLaunch" | "gameReturn") => void;
 }) {
   const modes = [["full", "Полная"], ["fast", "Ускоренная"], ["off", "Без анимации"]] as const;
   const switches = [
@@ -164,36 +167,23 @@ export function LaunchSettings({ value, change, preview }: {
     ["autoOpen", "Открывать Lumora после завершения игры"],
     ["showRecaps", "Показывать итоги игровой сессии"],
   ] as const;
+  function field<K extends keyof LaunchPreferences>(key: K) {
+    const update = (next: LaunchPreferences[K]) => change({ ...value, [key]: next });
+    return { value: value[key], change: update, reset: resetIfChanged(value[key], launchDefaults[key], update) };
+  }
   return (
     <div className="settings-panel">
       <h2><Gamepad2 /> Запуск игр</h2>
-      <div className="setting">
-        <span>Анимация запуска игры</span>
-        <div className="segmented" role="group" aria-label="Анимация запуска игры">
-          {modes.map(([mode, label]) => <button key={mode} aria-pressed={value.mode === mode}
-            onClick={() => change({ ...value, mode })}>{label}</button>)}
-        </div>
+      <SettingChoice label="Анимация запуска игры" options={modes} {...field("mode")} />
+      {switches.map(([key, label]) => <SettingSwitch key={key} label={label} {...field(key)} />)}
+      <SettingRange label="Громкость запуска игры" {...field("launchVolume")} />
+      <SettingRange label="Громкость возвращения" {...field("returnVolume")} />
+      <SettingRange label="Время отображения итогов" min={5} max={120} unit=" с" {...field("recapSeconds")} />
+      <SettingRange label="Время ожидания игрового процесса" min={5} max={300} step={5} unit=" с" {...field("timeout")} />
+      <div className="dialog-controls">
+        <button className="secondary" onClick={() => previewAnimation("gameLaunch")}><Play /> Предпросмотр запуска игры</button>
+        <button className="secondary" onClick={() => previewAnimation("gameReturn")}><Play /> Предпросмотр возвращения</button>
       </div>
-      {switches.map(([key, label]) => <label key={key} className="setting">
-        <span>{label}</span><input type="checkbox" className="switch" checked={value[key]}
-          onChange={event => change({ ...value, [key]: event.target.checked })} />
-      </label>)}
-      {([["launchVolume", "Громкость запуска игры"], ["returnVolume", "Громкость возвращения"]] as const).map(([key, label]) =>
-        <label className="setting" key={key}>
-          <span>{label}</span>
-          <span className="inline"><input type="range" min="0" max="100" value={value[key]}
-            onChange={event => change({ ...value, [key]: event.target.valueAsNumber })} />{value[key]}%</span>
-        </label>)}
-      <label className="setting">
-        <span>Время отображения итогов</span>
-        <span className="inline"><input type="range" min="5" max="120" value={value.recapSeconds}
-          onChange={event => change({ ...value, recapSeconds: event.target.valueAsNumber })} />{value.recapSeconds} с</span>
-      </label>
-      <label className="setting">
-        <span>Время ожидания игрового процесса</span>
-        <span className="inline"><input type="range" min="5" max="300" step="5" value={value.timeout}
-          onChange={event => change({ ...value, timeout: event.target.valueAsNumber })} />{value.timeout} с</span>
-      </label>
       <div className="dialog-controls">
         <button className="secondary" onClick={() => preview("gameLaunch")}><Play /> Прослушать запуск</button>
         <button className="secondary" onClick={() => preview("gameReturn")}><Play /> Прослушать возвращение</button>

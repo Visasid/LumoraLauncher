@@ -1,0 +1,58 @@
+import { expect, test } from "@playwright/test";
+
+test("settings search, previews and resets work in Desktop and Gamepad Mode", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("lumora.boot", "1"));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  const categories = page.getByRole("navigation", { name: "Категории настроек" });
+  await expect(categories.getByRole("button").first()).toHaveText("О Lumora");
+  await page.keyboard.press("Control+f");
+  const search = page.getByRole("searchbox", { name: "Поиск настроек" });
+  await expect(search).toBeFocused();
+  await search.fill("интенсивность параллакса");
+  await page.getByRole("button", { name: /Интенсивность параллакса/ }).click();
+  await expect(categories.getByRole("button", { name: "Оформление" })).toHaveAttribute("aria-current", "page");
+  const parallax = page.getByRole("slider", { name: "Интенсивность параллакса" });
+  await expect(parallax).toBeFocused();
+  await expect(page.locator("[data-setting-highlight]")).toContainText("Интенсивность параллакса");
+  await parallax.press("End");
+  await expect(parallax).toHaveValue("100");
+  await page.getByRole("button", { name: "Сбросить: Интенсивность параллакса" }).click();
+  await expect(parallax).toHaveValue("25");
+  await parallax.press("End");
+  await page.getByRole("button", { name: "Сбросить раздел" }).click();
+  await expect(parallax).toHaveValue("25");
+
+  await categories.getByRole("button", { name: "Запуск игр" }).click();
+  const preview = page.getByRole("button", { name: "Предпросмотр запуска игры" });
+  await page.keyboard.press("F10");
+  await expect(page.locator(".gamepad-mode")).toBeVisible();
+  await preview.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Предпросмотр запуска игры" })).toBeVisible();
+  await expect(page.locator(".app")).not.toHaveAttribute("data-launch-scene");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Предпросмотр запуска игры" })).toHaveCount(0);
+  await expect(preview).toBeFocused();
+  await search.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Ввод с экранной клавиатуры" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeFocused();
+  await page.keyboard.press("F10");
+
+  await categories.getByRole("button", { name: "Управление" }).click();
+  const key = page.getByRole("combobox", { name: "Горячая клавиша Gamepad Mode" });
+  await key.selectOption("f9");
+  await page.getByRole("button", { name: "Сбросить все настройки" }).click();
+  const confirm = page.getByRole("dialog", { name: "Сбросить все настройки?" });
+  await confirm.getByRole("button", { name: "Отмена" }).click();
+  await expect(key).toHaveValue("f9");
+  await page.getByRole("button", { name: "Сбросить все настройки" }).click();
+  await confirm.getByRole("button", { name: "Сбросить настройки", exact: true }).click();
+  await expect(key).toHaveValue("f10");
+  await page.reload();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await categories.getByRole("button", { name: "Управление" }).click();
+  await expect(key).toHaveValue("f10");
+});

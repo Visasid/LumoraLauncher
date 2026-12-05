@@ -56,6 +56,8 @@ function writeStorage<T>(key: string, value: T) {
   }
 }
 
+export const updateDefaults = defaults;
+
 export async function updateStartup(): Promise<Startup | null> {
   return supported ? invoke<Startup | null>("update_resume") : null;
 }
@@ -179,6 +181,17 @@ export function useLumoraUpdate(resume: Resume, runningGame: boolean, enabled: b
     if (key === "beta") await check(next);
   }
 
+  async function resetPreferences() {
+    if (operation.current) throw Error("Дождитесь завершения операции обновления.");
+    if (current.current.state === "ready") {
+      await invoke("update_discard");
+      current.current.state = "idle";
+      setState("idle");
+    }
+    save(defaults);
+    if (supported) await check(defaults);
+  }
+
   async function skip() {
     if (!available || operation.current) return;
     try {
@@ -269,7 +282,7 @@ export function useLumoraUpdate(resume: Resume, runningGame: boolean, enabled: b
   return {
     build, prefs, state, available, installed, history, lastCheck, progress, message,
     notice: Boolean(available && prefs.notify && dismissed !== available.version),
-    check: () => check(), download, install, preferences, skip, open, confirmStartup,
+    check: () => check(), download, install, preferences, resetPreferences, skip, open, confirmStartup,
     cancel: () => invoke("update_cancel").catch(error => setMessage(String(error))),
     later: () => setDismissed(available?.version),
     acknowledge: () => setInstalled(undefined),

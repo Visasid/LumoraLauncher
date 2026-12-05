@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import { Download, ExternalLink, PackageCheck, RefreshCw, X } from "lucide-react";
+import { updateDefaults } from "../lib/update";
+import { resetIfChanged, SettingSelect, SettingSwitch } from "./SettingControls";
 import type { LumoraUpdate, Release } from "../lib/update";
 
 const statusText = {
@@ -106,20 +108,15 @@ export function AboutLumora({ update, runningGame, focus }: { update: LumoraUpda
       </div>}
       {runningGame && <p className="update-muted">Установка доступна после завершения игры.</p>}
     </>}
-    {toggles.map(([key, title]) => <label className="setting" key={key}>
-      <span>{title}</span>
-      <input type="checkbox" className="switch" checked={prefs[key]} disabled={key === "beta" && busy}
-        onChange={event => void update.preferences(key, event.target.checked)} />
-    </label>)}
-    <label className="setting">
-      <span>Проверка в фоне</span>
-      <select value={prefs.interval} onChange={event => void update.preferences("interval", Number(event.target.value))}>
-        <option value={0}>Выкл.</option>
-        <option value={1}>Каждый час</option>
-        <option value={6}>Каждые 6 часов</option>
-        <option value={24}>Раз в сутки</option>
-      </select>
-    </label>
+    {toggles.map(([key, label]) => {
+      const change = (value: boolean) => { void update.preferences(key, value); };
+      return <SettingSwitch key={key} label={label} value={prefs[key]} change={change} disabled={key === "beta" && busy}
+        reset={key === "beta" && busy ? undefined : resetIfChanged(prefs[key], updateDefaults[key], change)} />;
+    })}
+    <SettingSelect label="Проверка в фоне" value={prefs.interval}
+      options={[[0, "Выкл."], [1, "Каждый час"], [6, "Каждые 6 часов"], [24, "Раз в сутки"]]}
+      change={value => void update.preferences("interval", value)}
+      reset={resetIfChanged(prefs.interval, updateDefaults.interval, value => void update.preferences("interval", value))} />
     <div className="update-actions">
       {build.releases && <button className="secondary" onClick={() => void update.open()}><ExternalLink /> История релизов на GitHub</button>}
     </div>

@@ -56,8 +56,9 @@ export function playAchievementCue(rank: number, volume: number, completed: bool
     : rank === 3 ? "epicAchievement" : rank === 2 ? "rareAchievement" : "achievement";
   if (!document.hidden) void audio.cue(cue, volume).catch(() => {});
 }
-export function AchievementToast({ awards, preferences, glass, glassStyle, foreground, dismiss }: {
+export function AchievementToast({ awards, preferences, glass, glassStyle, foreground, dismiss, preview = false }: {
   awards: Award[]; preferences: Preferences; glass: boolean; glassStyle: CSSProperties; foreground: boolean; dismiss: () => void;
+  preview?: boolean;
 }) {
   const rank = Math.max(...awards.map(award => rarityRank(award.rarity)));
   const award = awards.find(value => value.completed) ?? awards[0];
@@ -70,7 +71,7 @@ export function AchievementToast({ awards, preferences, glass, glassStyle, foreg
   return createPortal(<div role="status" className={"ach-toast" + (glass ? " glass" : "")}
     data-position={preferences.toastPosition} data-glass={glass} data-glass-active={foreground} style={glassStyle}
     data-rarity={preferences.rarity ? rank : -1} data-effects={preferences.rareEffects} data-completed={award.completed}>
-    <AchievementIcon id={award.id} />
+    <AchievementIcon id={award.id} available={!preview} />
     <div><small>{award.completed ? "Игра завершена на 100%" : "Новое достижение"}{awards.length > 1 && " · ещё " + (awards.length - 1)}</small>
       <strong>{award.title}</strong><small>{award.gameTitle}{preferences.rarity && rank >= 0 ? " · " + rarityLabels[rank] : ""}</small>
       {award.description && <p>{award.description}</p>}</div>

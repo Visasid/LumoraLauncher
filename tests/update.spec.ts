@@ -51,7 +51,7 @@ test("shows update progress and preserves Gamepad Mode for a confirmed restart",
   await expect(page.getByText("Доступно обновление Lumora")).toBeVisible();
   await page.getByRole("button", { name: "Подробнее", exact: true }).click();
   const about = page.getByRole("region", { name: "О Lumora" });
-  await expect(page.locator(".settings-panels > :first-child")).toHaveAccessibleName("О Lumora");
+  await expect(page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button").first()).toHaveText("О Lumora");
   await expect(about.getByText("Быстрая проверка")).toBeVisible();
   await expect(about.locator(".update-notes img")).toHaveCount(0);
   await expect(about.getByText("Последняя проверка")).toBeVisible();

@@ -7,5 +7,6 @@ import "./styles/soundtrack.css";
 import "./styles/gamepad.css";
 import "./styles/update.css";
 import "./styles/statistics.css";
+import "./styles/settings.css";
 
 createRoot(document.getElementById("root")!).render(<App />);
