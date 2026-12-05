@@ -21,7 +21,7 @@ export function AppearancePreview({ game, hero, accent, settings }: {
       <figcaption className="appearance-preview-title">{brand ? "Lumora" : game.title}</figcaption>
     </figure>
     <button type="button" className="secondary" onClick={() => setBrand(!brand)}>
-      {brand ? "Показать фон игры" : "Показать фирменный фон"}
+      {brand ? "Показать фон игры" : "Показать фон Lumora"}
     </button>
   </>;
 }

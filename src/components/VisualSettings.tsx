@@ -34,7 +34,7 @@ export function VisualSettings({ value, change, image, setImage }: {
   }
   return <>
     <h3>Фон разделов</h3>
-    <SettingSelect label="Фирменный фон" options={backgrounds.filter(([key]) => key !== "custom" || image)}
+    <SettingSelect label="Фон Lumora" options={backgrounds.filter(([key]) => key !== "custom" || image)}
       {...field("background")} value={value.background === "custom" && !image ? "static" : value.background} />
     <button type="button" className="secondary" disabled={busy} onClick={() => picker.current?.click()}>
       <ImagePlus /> Выбрать изображение фона

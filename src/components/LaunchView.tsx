@@ -160,7 +160,7 @@ export function LaunchSettings({ value, change, preview, previewAnimation }: {
     ["zoom", "Приближение фона"],
     ["dim", "Затемнение фона"],
     ["vignette", "Виньетка"],
-    ["indicator", "Фирменный индикатор запуска"],
+    ["indicator", "Индикатор запуска"],
     ["launchSound", "Звук запуска игры"],
     ["returnSound", "Звук возвращения из игры"],
     ["minimize", "Свернуть Lumora после обнаружения игры"],

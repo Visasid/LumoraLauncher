@@ -29,18 +29,20 @@
   position: absolute;
   inset: -35%;
   background:
-    radial-gradient(ellipse at 68% 49%, transparent 23%, #9884e121 37%, #c28bda16 41%, transparent 58%),
-    radial-gradient(ellipse at 26% 64%, #673d851e, transparent 49%),
-    radial-gradient(ellipse at 74% 29%, #ec9ec021, transparent 33%);
+    radial-gradient(ellipse 72% 29% at 65% 61%, transparent 43%, #644bc04d 61%, #ab87df62 69%, #7558c044 77%, transparent 100%),
+    radial-gradient(ellipse 65% 31% at 28% 37%, transparent 51%, #7059bc39 65%, #d089c95a 74%, #9b68c22b 82%, transparent 100%),
+    radial-gradient(ellipse at 78% 41%, #ab6fc036, transparent 34%);
   transform: rotate(-15deg);
 }
-.lumora-ambient[data-mode="animated"]::before { animation: lumora-background 32s ease-in-out infinite alternate; }
+.lumora-ambient[data-mode="animated"]::before { animation: lumora-background 22s linear infinite alternate; }
 .lumora-ambient[data-motion="false"]::before { animation-play-state: paused; }
 @keyframes lumora-background {
-  from { transform: rotate(-15deg) translate(-2%, 0); }
-  to { transform: rotate(-8deg) translate(4%, -2%) scale(1.08); }
+  0% { transform: translate(-9%, 4%) rotate(-17deg); }
+  50% { transform: translate(0, -5%) rotate(-12deg) scale(1.04); }
+  100% { transform: translate(11%, 3%) rotate(-7deg) scale(1.07); }
 }
-.app[data-ambient] > .page { background: linear-gradient(125deg, #111322a6, #14132366); }
+.app[data-ambient] > .scrim { display: none; }
+.app[data-ambient] > .page { background: linear-gradient(125deg, #11132268, #14132332); }
 .app[data-ambient]:has(> .lumora-ambient[data-mode="solid"]) > .page { background: transparent; }
 .visual-image-preview { width: min(100%, 28rem); aspect-ratio: 16 / 7; object-fit: cover; border-radius: 10px; margin-top: .8em; }
 

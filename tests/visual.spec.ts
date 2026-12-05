@@ -8,6 +8,9 @@ test("preserves card proportions and independent presentation, search and custom
   const library = page.locator(".library-page");
   const background = page.locator(".lumora-ambient");
   await expect(background).toHaveAttribute("data-mode", "animated");
+  const wavePosition = () => background.evaluate(node => getComputedStyle(node, "::before").transform);
+  const start = await wavePosition();
+  await expect.poll(wavePosition).not.toBe(start);
   const query = library.getByRole("textbox", { name: "Поиск по библиотеке", exact: true });
   await query.fill("xx-no-such-game-xx");
   await expect(library.getByText("Ничего не найдено")).toBeVisible();
@@ -18,6 +21,10 @@ test("preserves card proportions and independent presentation, search and custom
   const appearance = page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Оформление", exact: true });
   await appearance.click();
   const visual = page.locator('[data-settings-category="appearance"]');
+  const backdrop = visual.getByRole("combobox", { name: "Фон Lumora" });
+  await backdrop.selectOption("static");
+  await expect(background).toHaveAttribute("data-mode", "static");
+  expect(await background.evaluate(node => getComputedStyle(node, "::before").animationName)).toBe("none");
   await visual.getByRole("combobox", { name: "Шрифт заголовков разделов" }).selectOption("golos");
   await expect(page.locator(".settings-page h1")).toHaveCSS("font-family", /Golos Text/);
   expect(await page.evaluate(async () => (await document.fonts.load('600 18px "Golos Text"', "Библиотека")).length)).toBeGreaterThan(0);
