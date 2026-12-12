@@ -7,6 +7,7 @@ import type { Scene } from "../atmosphere/model";
 
 interface Props {
   scene?: Scene | null;
+  replay?: number;
   hero: string;
   fallback: string;
   animation?: string;
@@ -20,7 +21,7 @@ interface Props {
   options: Appearance;
 }
 
-export function GameBackdrop({ hero, fallback, animation, video, active, smooth, foreground, live, parallax, parallaxDistance = 16, options, scene = null }: Props) {
+export function GameBackdrop({ hero, fallback, animation, video, active, smooth, foreground, live, parallax, parallaxDistance = 16, options, scene = null, replay }: Props) {
   const x = useSpring(0, { stiffness: 80, damping: 21 });
   const y = useSpring(0, { stiffness: 80, damping: 21 });
   const [failed, setFailed] = useState("");
@@ -83,7 +84,7 @@ export function GameBackdrop({ hero, fallback, animation, video, active, smooth,
           onLoad={event => event.currentTarget.classList.add("live-backdrop-visible")}
           onError={() => setFailedAnimation(play)} />)}
       </div>
-      {scene && <Atmosphere scene={scene} />}
+      {scene && <Atmosphere key={replay} scene={scene} />}
     </motion.div>
     {active && <div className="backdrop-shade" style={{ opacity: (options.darkness ?? 0) / 100 }} />}
   </div>;

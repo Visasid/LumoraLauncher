@@ -61,6 +61,7 @@ import { AboutLumora, UpdateInstalling, UpdateNotice } from "./components/Update
 import { updateStartup, useLumoraUpdate } from "./lib/update";
 import { Browse } from "./components/Browse";
 import { attributes, styling, useScene } from "./atmosphere/Scene";
+import { AtmosphereEntry, AtmosphereSettings } from "./atmosphere/Editor";
 import { SteamImport, SteamImportSettings, useSteamImport } from "./components/SteamImport";
 import { ArtworkStudio } from "./components/ArtworkStudio";
 import { ArtworkSettings } from "./components/ArtworkSettings";
@@ -586,7 +587,7 @@ export function App() {
       general: ["homeSort", "gamepadShortcut", "searchShortcut"],
       appearance: [
         "adaptiveColors", "liveBackgrounds", "parallax", "visual", "uiScale", "showWidgets",
-        "glass", "glassMaterials", "startup", "startupSound", "coverMotion", "transitions", "reducedMotion",
+        "glass", "glassMaterials", "startup", "startupSound", "coverMotion", "transitions", "reducedMotion", "atmosphere",
       ],
       launch: ["gameLaunch"],
     };
@@ -1103,6 +1104,7 @@ export function App() {
                   changeSettings({ ...current, visual: { ...current.visual, background: "custom" } });
                 }} />
             </BasicSettings>
+            <AtmosphereSettings settings={settings} update={changeSettings} />
             <BasicSettings section="interface" settings={settings} change={changeSettings} />
             <BasicSettings section="animation" settings={settings} change={changeSettings} replay={() => {
               setSkip(false);
@@ -1387,6 +1389,10 @@ export function App() {
           }}
           update={changeArtwork}
           appearance={<>
+            <AtmosphereEntry game={artworkGame} value={data.appearance[artworkGame.id]}
+              media={data.artwork[artworkGame.id]?.assets} app={data.library.steam?.[artworkGame.id]?.app}
+              settings={settings} smooth={smooth} foreground={foreground} running={runningGame || !!scene}
+              update={atmosphere=>changeAppearance(artworkGame.id,{ atmosphere })}/>
             <GameAppearanceSettings
               game={artworkGame}
               media={data.artwork[artworkGame.id]?.assets}

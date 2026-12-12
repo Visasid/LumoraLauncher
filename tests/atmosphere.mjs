@@ -27,3 +27,9 @@ assert.throws(()=>parseProfile({...profile,ui:{accent:"url(https://example.org)"
 assert.equal(resolve(profile,{...defaults,intensity:0},policy), null);
 assert.throws(()=>parseProfile({...profile,transition:{duration:501}}));
 assert.equal(resolve(profile,defaults,{...policy,smooth:false}).moving,false);
+import {recommend,presets} from "../src/atmosphere/presets.ts";
+assert.equal(presets.length,13);
+for(const p of presets) assert.deepEqual(parseProfile(p.profile),p.profile);
+assert.equal(recommend("Ocean").profile.preset,"ocean");
+assert.equal(recommend("",264710).profile.preset,"ocean");
+assert.equal(recommend("???").profile.enabled,false);

@@ -11,5 +11,6 @@ import "./styles/settings.css";
 import "./styles/visual.css";
 import "./styles/import.css";
 import "./atmosphere/scene.css";
+import "./atmosphere/editor.css";
 
 createRoot(document.getElementById("root")!).render(<App />);
