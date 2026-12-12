@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { controls, resolve, stored } from "./model";
 import type { Scene } from "./model";
@@ -7,11 +7,20 @@ import { glassProperties } from "../lib/glass";
 import type { GlassLight } from "../lib/glass";
 import { render } from "./paint";
 
-export function useScene(id:string, value:unknown, settings:Settings, smooth:boolean, foreground:boolean, running:boolean) {
+export function useScene(id:string, value:unknown, settings:Settings, smooth:boolean, foreground:boolean, running:boolean, preview=false) {
   const minimal = !settings.glass && !settings.transitions && !settings.liveBackgrounds;
-  return useMemo(() => id && value ? resolve(stored(value),controls(settings.atmosphere),
+  const [settled,settle]=useState("");
+  const target = id && value && !running ? id : "";
+  useEffect(()=>{
+    settle("");
+    if(!target || preview || !smooth)return;
+    const timer=window.setTimeout(()=>settle(target),340);
+    return ()=>window.clearTimeout(timer);
+  },[target,preview,smooth]);
+  const active = target && (preview || !smooth || settled===target);
+  return useMemo(() => active ? resolve(stored(value),controls(settings.atmosphere),
     { smooth, foreground, running, minimal }) : null,
-    [id,value,settings.atmosphere,smooth,foreground,running,minimal]);
+    [active,value,settings.atmosphere,smooth,foreground,running,minimal]);
 }
 
 export function styling(scene: Scene|null, settings: Settings, accent:string, light?: GlassLight) {
@@ -74,7 +83,9 @@ export function Atmosphere({scene}:{scene:Scene}){
   useEffect(()=>{ if(canvas.current)return render(canvas.current,scene); },[scene]);
   const {post:p}=scene.profile;
   const a=scene.global.post ? scene.power/100 : 0;
-  return <div className="air" aria-hidden="true">
+  const change=scene.profile.transition;
+  const animate=scene.moving && scene.global.transitions && change.kind!=="standard";
+  return <div className="air" aria-hidden="true" data-moving={scene.moving}>
     {!!a && <>
       <Optics scene={scene}/>
       <div style={{background:p.tint,opacity:p.tone*a*.48}}/>
@@ -87,5 +98,8 @@ export function Atmosphere({scene}:{scene:Scene}){
       {!!p.crt && <div className="air-crt" style={{opacity:a*p.crt*.52}}/>}
       {!!p.vignette && <div className="air-vignette" style={{opacity:a*p.vignette}}/>}
     </>}
+    {animate && <div className="air-change" data-kind={change.kind} style={{
+      "--strength":scene.power*change.amount/100, animationDuration:change.duration+"ms",
+    } as CSSProperties}/>}
   </div>;
 }

@@ -25,3 +25,5 @@ for(const kind of Object.keys(effects)){
 assert.throws(()=>parseProfile({...profile,post:{brightness:1}}));
 assert.throws(()=>parseProfile({...profile,ui:{accent:"url(https://example.org)"}}));
 assert.equal(resolve(profile,{...defaults,intensity:0},policy), null);
+assert.throws(()=>parseProfile({...profile,transition:{duration:501}}));
+assert.equal(resolve(profile,defaults,{...policy,smooth:false}).moving,false);
