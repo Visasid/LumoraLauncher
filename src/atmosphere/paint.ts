@@ -14,7 +14,7 @@ function halo(c:Brush,x:number,y:number,r:number,color:string) {
 function sky(c:Brush,l:Layer,t:number,w:number,h:number,level:number) {
   const {kind,color}=l;
   c.save();
-  c.globalAlpha*=l.density/55;
+  c.globalAlpha=Math.min(1,c.globalAlpha*l.density/55);
   const drift=Math.sin(t*.19);
   const radius=.6+l.size*.008;
   const origin=.3+l.wind*.008;
@@ -117,7 +117,7 @@ export function render(canvas:HTMLCanvasElement,scene:Scene) {
     const width=canvas.clientWidth, height=canvas.clientHeight;
     const ratio=Math.min(devicePixelRatio,[0,800,1280,1680,2048][level]/Math.max(1,width));
     canvas.width=Math.max(1,Math.round(width*ratio));canvas.height=Math.max(1,Math.round(height*ratio));
-    paint(c!,scene,(last-start)/1000,level);
+    paint(c!,scene,Math.max(0,last-start)/1000,level);
   }
   function tick(now:number){
     if(!start)start=sample=now;
@@ -137,6 +137,6 @@ export function render(canvas:HTMLCanvasElement,scene:Scene) {
   }
   const observer=new ResizeObserver(resize);
   observer.observe(canvas);
-  if(scene.moving)frame=requestAnimationFrame(tick);
+  if(scene.moving && scene.layers.some(l=>l.speed>0))frame=requestAnimationFrame(tick);
   return ()=>{observer.disconnect(); cancelAnimationFrame(frame);canvas.width=canvas.height=1};
 }

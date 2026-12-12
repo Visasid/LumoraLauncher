@@ -466,6 +466,21 @@ mod tests {
     }
 
     #[test]
+    fn atmosphere_survives_appearance_updates_and_restart() {
+        let db = Database::initialize(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
+        let profile = serde_json::json!({"version":1,"enabled":true,"layers":[{"kind":"rain"}]});
+        db.write_appearance("rpg", |game| {
+            game.atmosphere = Some(profile.clone());
+            Ok(())
+        })
+        .unwrap();
+        db.update_appearance("rpg", Some(Appearance::default()), None)
+            .unwrap();
+        let db = Database::initialize(db.connection).unwrap();
+        assert_eq!(db.appearances().unwrap()["rpg"].atmosphere, Some(profile));
+    }
+
+    #[test]
     fn appearance_persistence_keeps_video_when_options_change() {
         let db = Database::initialize(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
         let name = format!("{}.mp4", "a".repeat(32));

@@ -405,6 +405,19 @@ fn candidates<'a>(
 mod tests {
     use super::*;
 
+    #[test]
+    #[ignore = "Requires a supplied release directory and the previous client version"]
+    fn verify_release_artifacts() {
+        let dir = std::path::PathBuf::from(std::env::var_os("LUMORA_TEST_RELEASE").unwrap());
+        let from = parse(&std::env::var("LUMORA_TEST_FROM").unwrap()).unwrap();
+        let trust = Trust::configured().unwrap();
+        let manifest =
+            Manifest::verify(&std::fs::read(dir.join(MANIFEST_NAME)).unwrap(), &trust).unwrap();
+        assert_eq!(manifest.version, current().to_string());
+        manifest.check_upgrade(&from).unwrap();
+        manifest.verify_file(&dir.join(EXE_NAME)).unwrap();
+    }
+
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn update_native_verifier_accepts_node_signature_and_rejects_tampering() {

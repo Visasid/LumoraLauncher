@@ -7,6 +7,9 @@ test.beforeEach(async ({ page }) => {
       genre: "Приключения", year: "", accent: "#ad90f0", hero: "/art/rpg.webp",
       cover: "/art/rpg-cover.webp", favorite: false, wordmark: "", chapter: "" };
     const homeFixture = new URLSearchParams(location.search).has("home-fixture");
+    const atmosphere = new URLSearchParams(location.search).has("atmosphere");
+    const appearance: Record<string, unknown> = {};
+    if (atmosphere && sessionStorage.profile) appearance.fixture = { options: {}, atmosphere: JSON.parse(sessionStorage.profile) };
     const games = homeFixture ? [game, { ...game, id: "amber", title: "Янтарь" }, { ...game, id: "arch", title: "Арка" }] : [game];
     const preferences = { enabled: true, automatic: true, rarity: true, sound: true, volume: 30 };
     const session = { id: 41, gameId: game.id, startedAt: "2026-01-01 12:00:00", seconds: 245,
@@ -41,6 +44,7 @@ test.beforeEach(async ({ page }) => {
         invoke: async (command: string, args: {
           handler: number; event: string; cue: string; level?: number; timelineMs?: number; settings: typeof settings;
           enabled?: boolean;
+          profile?: unknown; content?: string; themes?: unknown[];
         }) => {
           if (command === "plugin:event|listen") {
             listeners.set(args.event, args.handler);
@@ -53,7 +57,13 @@ test.beforeEach(async ({ page }) => {
             id: session.id, gameId: game.id, start: Date.parse(session.startedAt.replace(" ", "T") + "Z") / 1000,
             seconds: session.seconds, status: session.status, awardCount: awardsLoaded ? 1 : 0, canRecap: true,
           }], next: null };
-          if (command === "bootstrap") return { games, settings, selectedId: game.id, artwork: {}, appearance: {},
+          if (command === "atmosphere_save") { sessionStorage.profile = JSON.stringify(args.profile); return; }
+          if (command === "atmosphere_export") { sessionStorage.theme = args.content; return true; }
+          if (command === "atmosphere_library") {
+            if (args.themes) sessionStorage.themes = JSON.stringify(args.themes);
+            return JSON.parse(sessionStorage.themes ?? "[]");
+          }
+          if (command === "bootstrap") return { games, settings, selectedId: game.id, artwork: {}, appearance,
             library: { entries: { [game.id]: { kind: "exe", target: "fixture.exe", title: game.title, arguments: [],
               directory: "", trackingPath: "", genre: game.genre, description: "" } }, collections: [],
               sessions: launched && phase !== "failed" && phase !== "cancelled" && !(phase === "returning" && shortRun) ? [session] : [],
@@ -251,4 +261,65 @@ test("fast mode uses the same short timeline for the title and launch sound", as
   expect(await page.evaluate(() => window.launchFixture.cueData())).toEqual(expect.arrayContaining([
     { cue: "gameLaunch", level: 100, timelineMs: 300 }, { cue: "gameReturn", level: 0 },
   ]));
+});
+
+test("atmosphere preview, local themes, gamepad and launch lifecycle", async ({page}) => {
+  await page.goto("/?atmosphere");
+  const canvas = page.locator(".air canvas");
+  const editor = page.locator(".air-editor");
+  async function open() {
+    await page.locator(".tile").first().click({button:"right"});
+    await page.locator(".action-menu").getByText("Оформление").click();
+    await page.locator(".air-entry").click();
+  }
+  await open();
+  await editor.getByRole("button",{name:"Зима",exact:true}).click();
+  await expect(canvas).toHaveCount(1);
+  await editor.getByText("Без эффектов").first().click();
+  await expect(canvas).toHaveCount(0);
+  await editor.getByText("К эффектам").click();
+  await editor.getByText("Мои стили").click();
+  await editor.getByText("Сохранить стиль").click();
+  await editor.getByText("Создать копию").click();
+  await expect(editor.locator("option")).toHaveCount(3);
+  await editor.getByText("Экспорт",{exact:true}).click();
+  await expect(editor.getByRole("status")).toHaveText("Стиль экспортирован.");
+  const theme = await page.evaluate(()=>sessionStorage.theme);
+  const file = editor.locator("input[type=file]");
+  const upload = (value:string) => file.setInputFiles({name:"test.lumoratheme",mimeType:"application/json",buffer:Buffer.from(value)});
+  await upload("invalid");
+  await expect(editor.getByRole("status")).toContainText("повреждён");
+  await upload(theme);
+  await expect(editor.getByRole("status")).toContainText("просмотра");
+  await editor.getByText("Отмена").click();
+  expect(await page.evaluate(()=>sessionStorage.profile)).toBeUndefined();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("F10");
+  await expect(page.locator(".gamepad-mode")).toHaveCount(1);
+  await open();
+  await editor.getByText("Мои стили").click();
+  await editor.getByLabel("Сохранённые стили").selectOption("0");
+  const range = editor.getByLabel("Интенсивность стиля");
+  await range.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(range).toHaveValue("46");
+  await editor.getByText("Применить",{exact:true}).click();
+  await expect(editor).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(canvas).toHaveCount(1);
+  await page.reload();
+  await expect(canvas).toHaveAttribute("data-fps","30");
+  await play(page).click();
+  await page.evaluate(() => window.launchFixture.change("running"));
+  await expect(canvas).toHaveCount(0);
+  await page.evaluate(() => window.launchFixture.change("returning", true));
+  await expect(canvas).toHaveCount(1);
+  await page.getByRole("button",{name:"Настройки",exact:true}).click();
+  await expect(canvas).toHaveCount(0);
+  await page.getByRole("navigation",{name:"Категории настроек"}).getByText("Оформление",{exact:true}).click();
+  await page.getByLabel("Включить атмосферу игр").uncheck();
+  await page.getByRole("button",{name:"Главная",exact:true}).click();
+  await expect(play(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(canvas).toHaveCount(0);
 });

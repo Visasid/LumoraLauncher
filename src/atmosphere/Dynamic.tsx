@@ -27,11 +27,9 @@ export function useVariant(id:string,profile:Profile,enabled:boolean,awake:boole
     const timer=window.setInterval(()=>{if(Date.now()-last>45000)rest(true)},3000);
     return ()=>{window.clearInterval(timer);events.forEach(e=>window.removeEventListener(e,wake))};
   },[id,active,awake,rules.idle]);
-  return useMemo(()=>{
-    if(!active)return profile;
-    const next=variant(profile,now,random);
-    return idle?{...next,intensity:Math.min(100,Math.round(next.intensity*(1+rules.idle/100)))}:next;
-  },[active,profile,Math.floor(now/60000),random,idle,rules.idle]);
+  const slot=rules.mode==="clock"?new Date(now).getHours():Math.floor(now/(60000*rules.minutes));
+  const current=useMemo(()=>active?variant(profile,now,random):profile,[active,profile,slot,random]);
+  return {current,boost:awake && active && idle ? rules.idle : 0};
 }
 
 export function Dynamic({draft,edit}:{draft:Profile;edit:(p:Profile)=>void}){

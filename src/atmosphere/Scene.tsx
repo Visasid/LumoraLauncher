@@ -11,7 +11,9 @@ import { render } from "./paint";
 export function useScene(id:string, value:unknown, settings:Settings, smooth:boolean, foreground:boolean, running:boolean, preview=false) {
   const minimal = !settings.glass && !settings.transitions && !settings.liveBackgrounds;
   const [settled,settle]=useState("");
-  const target = id && value && !running ? id : "";
+  const global=useMemo(()=>controls(settings.atmosphere),[settings.atmosphere]);
+  const base=useMemo(()=>value?stored(value):initial,[value]);
+  const target = id && base.enabled && base.intensity && global.enabled && global.quality && global.intensity && !running ? id : "";
   useEffect(()=>{
     settle("");
     if(!target || preview || !smooth)return;
@@ -19,13 +21,12 @@ export function useScene(id:string, value:unknown, settings:Settings, smooth:boo
     return ()=>window.clearTimeout(timer);
   },[target,preview,smooth]);
   const active = target && (preview || !smooth || settled===target);
-  const global=useMemo(()=>controls(settings.atmosphere),[settings.atmosphere]);
-  const base=useMemo(()=>value?stored(value):initial,[value]);
-  const profile=useVariant(active?id:"",base,global.enabled && global.dynamic && !!global.quality && !!global.intensity && !!base.intensity,
-    foreground && smooth && !minimal);
-  return useMemo(() => active && base.intensity ? resolve(profile,global,
+  const {current:profile,boost}=useVariant(active?id:"",base,global.dynamic,
+    foreground && smooth && !minimal && global.quality>1);
+  const scene=useMemo(() => active && base.intensity ? resolve(profile,global,
     { smooth, foreground, running, minimal }) : null,
     [active,base.intensity,profile,global,smooth,foreground,running,minimal]);
+  return useMemo(()=>scene && {...scene,boost},[scene,boost]);
 }
 
 export function styling(scene: Scene|null, settings: Settings, accent:string, light?: GlassLight) {
@@ -53,6 +54,7 @@ export function grading(scene:Scene|null){
   const {post:p}=scene.profile;
   const n=(x:number)=>1+(x/100-1)*scene.power;
   const optical=scene.level>=3 && (p.aberration || p.vhs || p.water || p.pixel);
+  if(!optical && p.saturation===100 && p.contrast===100 && p.brightness===100)return undefined;
   return `saturate(${n(p.saturation)}) contrast(${n(p.contrast)}) brightness(${n(p.brightness)})`+
     (optical?" url(#air-optics)":"");
 }
@@ -70,8 +72,9 @@ function Optics({scene}:{scene:Scene}){
       </>}
       {block>1 && <>
         <feFlood x="0" y="0" width="1" height="1" result="dot"/>
-        <feComposite in={distortion?"wave":"SourceGraphic"} in2="dot" operator="in" x="0" y="0" width={block} height={block} result="cell"/>
-        <feTile in="cell" result="sampled"/>
+        <feComposite in="dot" in2="dot" operator="in" x="0" y="0" width={block} height={block} result="cell"/>
+        <feTile in="cell" result="mask"/>
+        <feComposite in={distortion?"wave":"SourceGraphic"} in2="mask" operator="in" result="sampled"/>
         <feMorphology operator="dilate" radius={Math.ceil(block/2)} result="pixel"/>
       </>}
       {offset>0 && <>
@@ -85,7 +88,7 @@ function Optics({scene}:{scene:Scene}){
 }
 export function Atmosphere({scene}:{scene:Scene}){
   const canvas=useRef<HTMLCanvasElement>(null);
-  useEffect(()=>{ if(canvas.current)return render(canvas.current,scene); },[scene]);
+  useEffect(()=>{ if(canvas.current)return render(canvas.current,scene); },[scene.layers]);
   const {post:p}=scene.profile;
   const a=scene.global.post ? scene.power/100 : 0;
   const change=scene.profile.transition;
@@ -97,7 +100,8 @@ export function Atmosphere({scene}:{scene:Scene}){
       <div style={{background:p.temperature<50?"#54a8ff":"#ff9c44",opacity:Math.abs(p.temperature-50)*a*.48}}/>
       {!!p.glow && <div style={{background:`radial-gradient(ellipse at 67% 39%,${p.tint},transparent 66%)`,opacity:a*p.glow*.56,mixBlendMode:"screen"}}/>}
     </>}
-    {!!scene.layers.length && <canvas ref={canvas} data-fps={scene.fps}/>}
+    {!!scene.layers.length && <canvas ref={canvas} data-fps={scene.fps}
+      style={{filter:scene.boost?"brightness("+(1+scene.boost/100)+")":undefined}}/>}
     {!!a && <>
       {!!p.grain && <div className="air-grain" style={{opacity:a*p.grain*.32}}/>}
       {!!p.crt && <div className="air-crt" style={{opacity:a*p.crt*.52}}/>}

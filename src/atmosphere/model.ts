@@ -87,6 +87,6 @@ export function resolve(profile: Profile, global: Controls, policy: Policy) {
   const moving = policy.smooth && policy.foreground && level > 1;
   const layers = profile.layers.filter(l => l.amount && l.density &&
     (isLight(l.kind) ? global.lighting : isWeather(l.kind) ? global.weather : global.particles)).slice(0,[0,2,4,5,6][level]);
-  return { profile, power, moving, level, layers, global, fps: moving ? (level === 2 ? 30 : 60) : 0 };
+  return { profile, power, moving, level, layers, global, boost:0, fps: moving ? (level === 2 ? 30 : 60) : 0 };
 }
 export type Scene = NonNullable<ReturnType<typeof resolve>>;

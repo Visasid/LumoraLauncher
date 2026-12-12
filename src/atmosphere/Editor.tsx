@@ -91,7 +91,7 @@ function Editor({game,value,media,app,settings,foreground,smooth,running,update,
         </figure>
         <div className="air-tools">
           <button className="secondary" aria-pressed={original} onClick={()=>compare(!original)}><Eye/>{original?"К эффектам":"Без эффектов"}</button>
-          <button className="secondary" disabled={!scene?.moving||!global.transitions} onClick={()=>play(replay+1)}>Переход</button>
+          <button className="secondary" disabled={!scene?.moving||!global.transitions||scene.profile.transition.kind==="standard"} onClick={()=>play(replay+1)}>Переход</button>
         </div>
         <SettingSwitch label="Включить атмосферу" value={draft.enabled} change={enabled=>edit({...draft,enabled})}/>
         <SettingRange label="Интенсивность стиля" value={draft.intensity} change={intensity=>edit({...draft,intensity})}/>

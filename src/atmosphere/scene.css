@@ -15,12 +15,13 @@
 [data-air-heading="wide"] :is(.wordmark-content,.air-title) { font-family:"Golos Text",sans-serif; letter-spacing:.025em; }
 
 .air[data-moving="true"] { animation:air-enter 260ms ease-out; }
+.air[data-moving="true"] canvas { transition: filter 1.6s ease; }
 @keyframes air-enter { from { opacity:0; } }
 .air .air-change { animation:air-pass ease-out both; background:#131326; }
 @keyframes air-pass {
   0% {opacity:0;transform:scale(1.1)}
   30% {opacity:var(--strength)}
-  100% {opacity:0;transform:none}
+  100% {opacity:0;transform:none;visibility:hidden;backdrop-filter:none}
 }
 .air-change[data-kind="darkness"] { background:#03020a; }
 .air-change[data-kind="light"] { background:radial-gradient(ellipse at 72% 32%,#fff9debd,transparent 70%); }
