@@ -168,12 +168,15 @@ button img {
   width: 5.35em;
 }
 .top nav {
+  flex: 1;
+  container: sections / inline-size;
   display: flex;
   gap: 0.13em;
   border-left: 1px solid #ffffff23;
   padding-left: clamp(8px, 1.4vw, 20px);
 }
 .top nav button {
+  position: relative;
   display: flex;
   gap: 0.46em;
   font-size: 0.86em;
@@ -182,7 +185,7 @@ button img {
   padding: 0.67em 0.8em;
   border-radius: 10px;
 }
-.top nav button:hover,
+.top nav button:not(.active):hover,
 .icon:hover,
 .window-controls button:hover,
 .rail-arrow:hover {
@@ -195,6 +198,26 @@ button img {
 }
 .top nav .active svg {
   color: color-mix(in srgb, var(--accent) 64%, white);
+}
+.top nav button::after {
+  content: "";
+  position: absolute;
+  inset: auto 28% 0;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 65%, white);
+  box-shadow: 0 -2px 9px var(--accent);
+  opacity: 0;
+  transform: scaleX(.25);
+}
+.top nav .active::after { opacity: 1; transform: scaleX(1); }
+@container sections (width < 38em) {
+  .top nav button span { display: none; }
+  .top nav button { justify-content: center; width: min(18%, 3.6em); }
+}
+@container sections (width < 45em) {
+  .gamepad-mode .top nav button span { display: none; }
+  .gamepad-mode .top nav button { justify-content: center; width: min(18%, 3.6em); }
 }
 .toolbar {
   display: flex;
@@ -1328,9 +1351,6 @@ dialog::backdrop {
   }
 }
 @media (max-width: 1050px) {
-  .top nav button:not(.active) span {
-    display: none;
-  }
   .hero-desc {
     max-width: 28em;
   }
@@ -1518,11 +1538,10 @@ dialog::backdrop {
   color: var(--muted);
   font-size: 0.87em;
 }
-.animated .poster img {
+.animated :is(.poster, .tile, .art-widget) > img:first-child {
   transition: transform 0.27s ease;
 }
-.animated .poster:hover img,
-.animated .poster:focus-visible img {
+.animated :is(.poster, .tile, .art-widget):is(:hover, :focus-visible) > img:first-child {
   transform: scale(1.042);
 }
 .action-menu button:disabled {

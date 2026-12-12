@@ -952,11 +952,12 @@ export function App() {
           </span>
           <img className="brand-word" src="/brand/wordmark.svg" alt="Lumora" />
         </button>
-        <nav aria-label="Разделы">
+        <nav aria-label="Разделы" data-tauri-drag-region>
           {pages.map(([id, label, Icon]) => (
             <button
               key={id}
               data-pad-id={"section-" + id}
+              aria-label={label}
               className={id === page ? "active" : ""}
               aria-current={id === page ? "page" : undefined}
               onClick={() => navigate(id)}

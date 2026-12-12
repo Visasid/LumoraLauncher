@@ -147,3 +147,28 @@
 .app input[type="range"]:disabled { opacity: .45; cursor: default; }
 .glass .home .widget:not(.art-widget) { background-color: #23213770; }
 @media (prefers-reduced-motion: reduce) { .lumora-ambient::before { animation: none !important; } }
+
+.animated .top nav button::after {
+  transition: opacity 160ms ease, transform 240ms var(--launch-ease);
+}
+.animated :is(.top nav button, .settings-sidebar nav button, .segmented button, .action-menu button) {
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+.animated .switch::before { transition: transform 180ms var(--launch-ease); }
+.animated .dots button::before { transition: width 200ms var(--launch-ease), background-color 180ms ease; }
+.animated .tile { transition: border-color 160ms ease, box-shadow 180ms ease; }
+.app :is(.settings-sidebar nav button, .segmented button):hover:not([aria-current], [aria-pressed="true"], :disabled) {
+  background-color: #ffffff12;
+  color: white;
+}
+
+/* Start only on insertion or reveal, including when switching settings categories. */
+.animated :is(.library-title, .library-toolbar, .library-views, .library-page > .empty,
+  .stats-header, .stats-toolbar, .stats-kpis, .settings-sidebar, [data-settings-category],
+  dialog[open]:not(.panorama, .soundtrack-browser, .pad-picker, .pad-keyboard), .action-menu) {
+  transition: opacity 180ms ease-out, translate 240ms var(--launch-ease);
+  @starting-style {
+    opacity: .35;
+    translate: 0 7px;
+  }
+}
