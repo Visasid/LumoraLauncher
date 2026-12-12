@@ -77,6 +77,49 @@
 .gamepad-mode .home-tile-item { flex-basis: clamp(145px, calc((100% - 6 * var(--slot-gap)) / 7), 400px); }
 .home-tile-item > .tile { width: 100%; }
 .home-tile-item > .card-caption { text-align: center; }
+.strip[data-carousel="poster"] { --compact-width: clamp(68px, 10vh, 148px); --compact-ratio: 2 / 3; }
+.strip[data-carousel="icon"] { --compact-width: clamp(62px, 8.5vh, 116px); --compact-ratio: 1; }
+.home .strip:is([data-carousel="poster"], [data-carousel="icon"]) {
+  justify-content: safe center;
+  --slot-gap: clamp(9px, .7vw, 14px);
+}
+.home .strip[data-carousel]:not([data-carousel="wide"]) > :is(.tile, .tile-slot, .home-tile-item) {
+  flex-basis: var(--compact-width);
+}
+.home .strip[data-carousel]:not([data-carousel="wide"]) :is(.tile, .tile-slot) {
+  aspect-ratio: var(--compact-ratio);
+  border-radius: clamp(9px, 1.2vh, 16px);
+}
+.strip[data-carousel="poster"] .art-card-icon { width: 20px; height: 20px; left: 4px; top: 4px; }
+.strip[data-carousel="icon"] .tile { background: linear-gradient(145deg, #333047e6, #141322eb); }
+.game-icon { display: grid; place-items: center; font-weight: 700; }
+.strip[data-carousel="icon"] .game-icon {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  font-size: clamp(20px, 3vh, 36px);
+}
+.strip[data-carousel="icon"] .tile::after { background: linear-gradient(transparent 55%, #080912ed); }
+.strip[data-carousel="icon"] .tile:not(:has(> .card-caption:not(:empty)))::after { background: none; }
+.home .strip[data-carousel="icon"] .card-caption b {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: .76em;
+}
+.strip[data-carousel="icon"] .tile-heart { top: 4px; right: 4px; width: 15px; height: 15px; }
+.collection-checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.collection-checks label { overflow-wrap: anywhere; }
+.collection-checks .game-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  object-fit: contain;
+  font-size: 12px;
+}
 .tile > .card-caption {
   position: absolute;
   z-index: 1;

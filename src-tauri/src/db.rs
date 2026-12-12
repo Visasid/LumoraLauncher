@@ -118,9 +118,19 @@ fn home_cards() -> CardDisplay {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Carousel {
+    #[default]
+    Wide,
+    Poster,
+    Icon,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct VisualPreferences {
+    carousel: Carousel,
     background: AmbientBackground,
     headings: HeadingFont,
     library: CardDisplay,
@@ -130,6 +140,7 @@ pub struct VisualPreferences {
 impl Default for VisualPreferences {
     fn default() -> Self {
         Self {
+            carousel: Default::default(),
             background: Default::default(),
             headings: Default::default(),
             library: Default::default(),
@@ -459,6 +470,10 @@ mod tests {
         let settings = Settings {
             startup: StartupMode::Fast,
             ui_scale: 110,
+            visual: VisualPreferences {
+                carousel: Carousel::Icon,
+                ..Default::default()
+            },
             ..Settings::default()
         };
         db.save_settings(&settings).unwrap();

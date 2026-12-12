@@ -56,3 +56,61 @@ test("preserves card proportions and independent presentation, search and custom
   await expect(library.locator(".poster").first()).toHaveAttribute("data-titles", "hidden");
   await expect(library.locator(".poster").first()).toHaveAccessibleName(/\S/);
 });
+
+test("compact home formats and collection icons share the correct artwork", async ({page}) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem("lumora.boot", "1");
+    const games = ["Orion", "Red Planet"].map(title => ({
+      id:title, title, genre:"", subtitle:"", description:"", chapter:"", year:"", wordmark:"",
+      hero:"/art/rpg.webp", cover:"/art/rpg-cover.webp", accent:"#ab92ee", favorite:false,
+    }));
+    const asset = (letter:string) => ({thumbnail:letter.repeat(64)+"-thumb.webp"});
+    const data = {
+      games, selectedId:"Orion", settings:{startup:"off", transitions:false}, appearance:{},
+      artwork:{Orion:{assets:{wide:asset("a"),grid:asset("b"),icon:asset("c")}}},
+      library:{entries:{},collections:[{id:"test",name:"Space",gameIds:["Orion"]}],sessions:[],totals:{},pinned:[],hidden:[]},
+    };
+    Object.assign(window,{isTauri:true,__TAURI_INTERNALS__:{
+      metadata:{currentWindow:{label:"main"}}, transformCallback:()=>1,
+      convertFileSrc:(path:string)=>path.includes("cccc")?"/brand/symbol.svg":path.includes("bbbb")?"/art/space-cover.webp":"/art/rpg-cover.webp",
+      invoke:async(cmd:string)=>{
+        if(cmd==="bootstrap")return data;
+        if(cmd==="plugin:path|resolve_directory")return "/fixture";
+        if(cmd==="update_info")return {version:"0.6.0",releases:null};
+      }
+    }});
+  });
+  await page.goto("/");
+  const nav = (name:string)=>page.getByRole("navigation",{name:"Разделы",exact:true}).getByRole("button",{name,exact:true}).click();
+  const tile = page.locator(".tile").first();
+  await expect(tile).toHaveCSS("aspect-ratio","92 / 43");
+  for(const format of ["poster","icon"]){
+    await nav("Настройки");
+    await page.getByRole("navigation",{name:"Категории настроек"}).getByText("Оформление",{exact:true}).click();
+    await page.getByText("Карусель на главной",{exact:true}).click();
+    await page.getByLabel("Вид игр на главной",{exact:true}).selectOption(format);
+    await nav("Главная");
+    await expect(tile.locator("img").first()).toHaveAttribute("src",format==="icon"?"/brand/symbol.svg":"/art/space-cover.webp");
+    for(const mode of ["desktop","gamepad"]){
+      if(mode==="gamepad"){
+        await page.keyboard.press("F10");
+        await expect(page.locator(".gamepad-mode")).toBeVisible();
+      }
+      const box = (await tile.boundingBox())!;
+      expect(box.width/box.height).toBeCloseTo(format==="icon"?1:2/3,2);
+      expect((await page.locator(".tile-slot").first().boundingBox())?.width).toBe(box.width);
+    }
+    await page.keyboard.press("F10");
+    await expect(page.locator(".gamepad-mode")).toHaveCount(0);
+  }
+  await expect(page.locator(".tile").last().locator(".game-icon")).toHaveText("RP");
+  await nav("Коллекции");
+  for(const name of ["Новая коллекция","Редактировать коллекцию"]){
+    if(name.startsWith("Редактировать"))await page.getByLabel("Коллекция",{exact:true}).selectOption("test");
+    await page.getByRole("button",{name,exact:true}).click();
+    await expect(page.locator(".collection-checks img")).toHaveAttribute("src","/brand/symbol.svg");
+    await page.getByLabel("Найти игру",{exact:true}).fill("planet");
+    await expect(page.locator(".collection-checks .game-icon")).toHaveText("RP");
+    await page.keyboard.press("Escape");
+  }
+});

@@ -22,6 +22,7 @@ import { artUrl } from "../lib/artwork";
 import type { ArtworkIndex } from "../lib/artwork";
 import type { Settings } from "../lib/platform";
 import { ArtImage } from "./ArtImage";
+import { GameIcon } from "./GameIcon";
 import { complete } from "../lib/achievements";
 import type { Overview } from "../lib/achievements";
 import type { Appearance } from "../lib/appearance";
@@ -41,6 +42,7 @@ export interface HomeProps {
   games: Game[];
   library: Library;
   display: CardDisplay;
+  carousel: Settings["visual"]["carousel"];
   artwork: ArtworkIndex;
   coverMotion: Settings["coverMotion"];
   game: Game;
@@ -67,6 +69,7 @@ export function Home({
   games,
   library,
   display,
+  carousel,
   artwork,
   coverMotion,
   game,
@@ -129,7 +132,7 @@ export function Home({
       inline: "nearest",
       behavior: smooth ? "smooth" : "instant",
     });
-  }, [game.id, index, smooth]);
+  }, [game.id, index, smooth, carousel, gamepad]);
   useEffect(() => {
     const node = strip.current;
     function wheel(e: WheelEvent) {
@@ -157,15 +160,16 @@ export function Home({
         >
           <ChevronLeft />
         </button>
-        <div className="strip" ref={strip}>
+        <div className="strip" ref={strip} data-carousel={carousel}>
           {games.map((g) => {
             const art = artwork[g.id]?.assets;
-            const cover = art?.wide ?? art?.grid;
+            const cover = carousel === "poster" ? art?.grid ?? art?.wide : art?.wide ?? art?.grid;
             const caption = <CardCaption game={g} library={library} display={display} achievements={achievements} />;
             const tile = (
               <button
                 key={g.id}
                 className="tile"
+                title={carousel === "wide" ? undefined : g.title}
                 data-titles={display.titles}
                 aria-label={g.title}
                 data-pad-game={g.id}
@@ -184,7 +188,7 @@ export function Home({
                 }}
                 onContextMenu={(e) => menu(g, e)}
               >
-                <ArtImage
+                {carousel === "icon" ? <GameIcon game={g} artwork={artwork} /> : <ArtImage
                   still={artUrl(cover?.thumbnail)}
                   motion={artUrl(cover?.animation)}
                   fallback={g.cover}
@@ -194,8 +198,8 @@ export function Home({
                   }
                   alt=""
                   draggable={false}
-                />
-                {art?.icon && (
+                />}
+                {carousel !== "icon" && art?.icon && (
                   <img
                     className="art-card-icon"
                     src={artUrl(art.icon.thumbnail)}

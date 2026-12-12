@@ -60,6 +60,8 @@ export function VisualSettings({ value, change, image, setImage }: {
       }
       return <details className="game-appearance-settings" key={section}>
         <summary>{section === "library" ? "Карточки библиотеки" : "Карусель на главной"}</summary>
+        {section === "home" && <SettingSelect label="Вид игр на главной" {...field("carousel")}
+          options={[["wide", "Горизонтальные баннеры"], ["poster", "Вертикальные баннеры"], ["icon", "Квадратные иконки"]]} />}
         <SettingSelect label="Названия игр" options={titles} value={card.titles} change={next => set("titles", next)}
           reset={resetIfChanged(card.titles, visualDefaults[section].titles, next => set("titles", next))} />
         {details.map(([key, label]) => <SettingSwitch key={key} label={label} value={card[key]} change={next => set(key, next)}

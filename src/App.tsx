@@ -1036,6 +1036,7 @@ export function App() {
             games={homeGames}
             library={data.library}
             display={settings.visual.home}
+            carousel={settings.visual.carousel}
             artwork={data.artwork}
             coverMotion={coverMotion}
             appearance={options}
@@ -1424,6 +1425,7 @@ export function App() {
       {collectionEditor && (
         <CollectionEditor
           collection={collectionEditor.collection}
+          artwork={data.artwork}
           games={data.games}
           close={() => setCollectionEditor(null)}
           save={async (name, gameIds) => {

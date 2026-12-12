@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, Link, Save, X } from "lucide-react";
 import { pickPath } from "../lib/platform";
+import type { ArtworkIndex } from "../lib/artwork";
+import { GameIcon } from "./GameIcon";
 import type { Collection, Game, GameInput } from "../lib/platform";
 
 export const blankGame: GameInput = {
@@ -308,11 +310,13 @@ export function GameEditor({
 
 export function CollectionEditor({
   collection,
+  artwork,
   games,
   close,
   save,
 }: {
   collection: Collection | null;
+  artwork: ArtworkIndex;
   games: Game[];
   close: () => void;
   save: (name: string, ids: string[]) => Promise<void>;
@@ -371,7 +375,8 @@ export function CollectionEditor({
                       )
                     }
                   />
-                  {g.title}
+                  <GameIcon game={g} artwork={artwork} />
+                  <span>{g.title}</span>
                 </label>
               ))}
           </div>
