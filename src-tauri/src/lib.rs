@@ -310,6 +310,7 @@ pub fn run() {
             preference_defaults,
             reset_preferences,
             appearance::appearance_save,
+            appearance::atmosphere_save,
             appearance::appearance_palette,
             appearance::appearance_video,
             audio::audio_config,

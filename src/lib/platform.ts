@@ -17,6 +17,7 @@ export type Game = (typeof catalog)[number];
 export type Startup = "full" | "fast" | "off";
 export type HomeSort = "recent" | "added" | "alphabetical";
 export interface Settings {
+  atmosphere?: unknown;
   startup: Startup;
   reducedMotion: boolean;
   transitions: boolean;

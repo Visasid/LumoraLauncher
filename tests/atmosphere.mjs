@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { controls, defaults, initial, layer, parseProfile, resolve, stored } from "../src/atmosphere/model.ts";
+const policy = { smooth:true, minimal:false, foreground:true, running:false };
+const profile = { ...initial, enabled:true, layers:[layer("rain"),layer("stars")] };
+assert.deepEqual(parseProfile(profile),profile);
+assert.equal(stored({version:9}), initial);
+assert.equal(controls(null),defaults);
+assert.throws(() => parseProfile({...profile, layers:[layer("rain","red")]}));
+assert.throws(() => parseProfile({...profile,intensity:101}));
+assert.equal(resolve(initial,defaults,policy),null);
+assert.equal(resolve(profile,defaults,{...policy,running:true}),null);
+assert.equal(resolve(profile,defaults,{...policy,minimal:true}).fps,0);
+assert.equal(resolve(profile,{...defaults,weather:false},policy).layers.length,1);
+assert.equal(resolve(profile,defaults,{...policy,foreground:false}).fps,0);

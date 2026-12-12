@@ -51,6 +51,8 @@ pub struct Settings {
     pub search_shortcut: SearchShortcut,
     #[serde(default)]
     pub visual: VisualPreferences,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atmosphere: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -207,6 +209,7 @@ impl Default for Settings {
             gamepad_shortcut: Default::default(),
             search_shortcut: Default::default(),
             visual: Default::default(),
+            atmosphere: None,
         }
     }
 }

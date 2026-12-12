@@ -17,6 +17,7 @@ export interface Appearance {
   launchMode?: Startup | null;
 }
 export interface GameAppearance {
+  atmosphere?: unknown;
   options: Appearance;
   video?: string | null;
   music?: Playlist | null;

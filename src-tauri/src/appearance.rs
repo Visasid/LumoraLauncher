@@ -34,6 +34,8 @@ pub struct Appearance {
 #[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GameAppearance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atmosphere: Option<serde_json::Value>,
     pub options: Appearance,
     pub video: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -276,6 +278,23 @@ fn palette(path: PathBuf) -> Option<String> {
 }
 
 #[tauri::command]
+pub async fn atmosphere_save(
+    state: State<'_, AppState>,
+    id: String,
+    profile: Option<serde_json::Value>,
+) -> Result<()> {
+    if profile.as_ref().is_some_and(|v| v["version"] != 1 || v.to_string().len() > 32768) {
+        return Err("Проверьте версию и размер профиля.".into());
+    }
+    with_database(state.inner().clone(), move |db| {
+        db.write_appearance(&id, |game| {
+            game.atmosphere = profile;
+            Ok(())
+        }).map(|_| ())
+    }).await
+}
+
+#[tauri::command]
 pub async fn appearance_save(
     state: State<'_, AppState>,
     id: String,
@@ -409,6 +428,7 @@ mod tests {
         assert_eq!(
             db.appearances().unwrap()["rpg"],
             GameAppearance {
+                atmosphere: None,
                 options,
                 video: Some(name),
                 music: None,
