@@ -31,3 +31,13 @@
 @keyframes air-card { from { transform:scale(1.06); } }
 @media(max-height:720px){.air-editor[open]{font-size:.9em}.air-preview{height:175px}.air-work .setting{padding:.55em 0}}
 @media(max-width:750px){.air-work{grid-template-columns:1fr;overflow:auto}.air-work > *{overflow:visible}}
+.air-advanced details { margin-top:.65em; border:1px solid var(--line); border-radius:12px; background:#100f2194; padding:0 1em; }
+.air-advanced summary { cursor:pointer; font-weight:650; padding:.92em 0; }
+.air-advanced summary::marker { color:var(--accent); }
+.air-advanced .air-tools { margin:0; justify-content:space-between; }
+.air-advanced .setting-control input[type=color] { width:3.4em; height:2em; padding:2px; border:1px solid var(--line); }
+.air-params { padding:0 .8em; border-left:2px solid var(--accent); font-size:.93em; }
+.air-advanced details[open] { padding-bottom:.8em; }
+.air-advanced p { font-size:.88em; color:var(--muted); margin:.55em 0; }
+.air-advanced .setting-control { flex-shrink:0; }
+.air-editor .setting-value { min-width:3.2em; text-align:right; font-variant-numeric:tabular-nums; }

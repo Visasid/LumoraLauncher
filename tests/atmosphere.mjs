@@ -33,3 +33,8 @@ for(const p of presets) assert.deepEqual(parseProfile(p.profile),p.profile);
 assert.equal(recommend("Ocean").profile.preset,"ocean");
 assert.equal(recommend("",264710).profile.preset,"ocean");
 assert.equal(recommend("???").profile.enabled,false);
+assert.throws(()=>parseProfile({...profile,layers:[layer("rain"),layer("rain")]}));
+assert.throws(()=>parseProfile({...profile,layers:Object.keys(effects).slice(0,7).map(k=>layer(k))}));
+const full={...profile,layers:Object.keys(effects).slice(0,6).map(k=>layer(k))};
+assert.equal(resolve(full,defaults,policy).layers.length,4);
+assert.equal(resolve(full,{...defaults,quality:4},policy).layers.length,6);

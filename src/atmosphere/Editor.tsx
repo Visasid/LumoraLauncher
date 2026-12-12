@@ -13,6 +13,7 @@ import { controls, initial, parseProfile, qualities, stored } from "./model";
 import type { Controls, Profile } from "./model";
 import { attributes, styling, useScene } from "./Scene";
 import { preset, presets, recommend } from "./presets";
+import { Advanced } from "./Advanced";
 
 export function AtmosphereSettings({settings,update}:{settings:Settings;update:(s:Settings)=>void}){
   const value=controls(settings.atmosphere);
@@ -56,6 +57,7 @@ function Editor({game,value,media,app,settings,foreground,smooth,running,update,
   const [replay,play]=useState(0);
   const [error,fail]=useState("");
   const [busy,saving]=useState(false);
+  const [advanced,expand]=useState(false);
   const global=controls(settings.atmosphere);
   const options=value?.options??{};
   const color=usePalette(game.id,paletteKey(media),settings.adaptiveColors);
@@ -95,7 +97,8 @@ function Editor({game,value,media,app,settings,foreground,smooth,running,update,
           <Sparkles/> Рекомендуем · {suggestion.title}</button>}
         {!original && draft.enabled && !scene && <small>Эффекты приостановлены. Проверьте интенсивность и общие настройки атмосферы.</small>}
       </aside>
-      <section className="air-options">
+      <section className="air-options" key={String(advanced)}>
+        {advanced ? <Advanced draft={draft} edit={edit} global={global}/> : <>
         <h3>Атмосферный стиль</h3>
         <div className="air-cards">{presets.map(({title,caption,image,profile,cost})=>
           <button key={title} aria-label={title} aria-pressed={profile.preset===draft.preset}
@@ -106,12 +109,13 @@ function Editor({game,value,media,app,settings,foreground,smooth,running,update,
               {profile.preset===draft.preset && <Check/>}
             </span>
             <strong>{title}</strong><small>{caption}</small>
-          </button>)}</div>
+          </button>)}</div></>}
       </section>
     </div>
     {error && <p role="alert" className="editor-error">{error}</p>}
     <footer className="air-tools">
       <button className="secondary" onClick={()=>edit(initial)}><RotateCcw/> Сбросить</button>
+      <button className="secondary" onClick={()=>expand(!advanced)}>{advanced?"К стилям":"Расширенные настройки"}</button>
       <button className="secondary" onClick={close} disabled={busy}>Отмена</button>
       <button className="primary" onClick={()=>void save()} disabled={busy}><Check/> Применить</button>
     </footer>
