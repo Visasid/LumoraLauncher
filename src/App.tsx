@@ -578,12 +578,12 @@ export function App() {
       return;
     }
     const fields: Partial<Record<SettingsCategory, (keyof Settings)[]>> = {
-      general: ["homeSort"], interface: ["uiScale", "showWidgets"],
-      appearance: ["adaptiveColors", "liveBackgrounds", "parallax", "visual"],
-      glass: ["glass", "glassMaterials"],
-      animation: ["startup", "startupSound", "coverMotion", "transitions", "reducedMotion"],
+      general: ["homeSort", "gamepadShortcut", "searchShortcut"],
+      appearance: [
+        "adaptiveColors", "liveBackgrounds", "parallax", "visual", "uiScale", "showWidgets",
+        "glass", "glassMaterials", "startup", "startupSound", "coverMotion", "transitions", "reducedMotion",
+      ],
       launch: ["gameLaunch"],
-      controls: ["gamepadShortcut", "searchShortcut"],
     };
     const keys = scope === "all" ? Object.keys(defaults) : fields[scope] ?? [];
     if (!keys.length) return;
@@ -1066,51 +1066,55 @@ export function App() {
       ) : page === "settings" ? (
         <SettingsView ref={settingsScreen} focusAbout={focusUpdate} reset={resetSettings} panels={{
           about: <AboutLumora update={update} runningGame={runningGame} focus={focusUpdate} />,
-          general: <BasicSettings section="general" settings={settings} change={changeSettings} {...startup} />,
-          interface: <BasicSettings section="interface" settings={settings} change={changeSettings} />,
-          appearance: <BasicSettings section="appearance" settings={settings} change={changeSettings}>
-            <AppearancePreview game={game} hero={hero} settings={settings}
-              accent={settings.adaptiveColors ? options.accent ?? derivedAccent ?? game.accent : "#c4b5fd"} />
-            <VisualSettings value={settings.visual} image={wallpaper}
-              change={visual => changeSettings({ ...settings, visual })}
-              setImage={image => {
-                setWallpaper(image);
-                const current = latestSettings.current;
-                changeSettings({ ...current, visual: { ...current.visual, background: "custom" } });
-              }} />
-          </BasicSettings>,
-          glass: <GlassSettings settings={settings} change={changeSettings}
-            images={{ current: hero, light: "/art/western.webp", dark: "/art/horror.webp" }}
-            accent={options.accent ?? (settings.adaptiveColors ? derivedAccent ?? game.accent : "#c4b5fd")} />,
-          animation: <BasicSettings section="animation" settings={settings} change={changeSettings} replay={() => {
-            setSkip(false);
-            setBoot(true);
-            if (settings.startupSound) playStartup();
-          }} />,
+          general: <>
+            <BasicSettings section="general" settings={settings} change={changeSettings} {...startup} />
+            <BasicSettings section="controls" settings={settings} change={changeSettings}>
+              <button className="secondary" onClick={() => void toggleGamepad()}>{tv ? "Перейти на рабочий стол" : "Включить Gamepad Mode"}</button>
+            </BasicSettings>
+            {canManage && <section className="settings-panel">
+              <h2 data-setting-search="импорт экспорт восстановление резервная копия библиотеки">Данные и резервные копии</h2>
+              <div className="backup-tools">
+                <button className="secondary" onClick={() => void transfer(false).catch(warn)}>Экспортировать копию</button>
+                <button className="secondary" onClick={() => setConfirm({
+                  title: "Восстановить библиотеку?",
+                  message: "Импорт копии заменит список игр, коллекции, статистику и настройки.",
+                  run: () => transfer(true),
+                })}>Импортировать копию</button>
+              </div>
+            </section>}
+          </>,
+          appearance: <>
+            <BasicSettings section="appearance" settings={settings} change={changeSettings}>
+              <AppearancePreview game={game} hero={hero} settings={settings}
+                accent={settings.adaptiveColors ? options.accent ?? derivedAccent ?? game.accent : "#c4b5fd"} />
+              <VisualSettings value={settings.visual} image={wallpaper}
+                change={visual => changeSettings({ ...settings, visual })}
+                setImage={image => {
+                  setWallpaper(image);
+                  const current = latestSettings.current;
+                  changeSettings({ ...current, visual: { ...current.visual, background: "custom" } });
+                }} />
+            </BasicSettings>
+            <BasicSettings section="interface" settings={settings} change={changeSettings} />
+            <BasicSettings section="animation" settings={settings} change={changeSettings} replay={() => {
+              setSkip(false);
+              setBoot(true);
+              if (settings.startupSound) playStartup();
+            }} />
+            <GlassSettings settings={settings} change={changeSettings}
+              images={{ current: hero, light: "/art/western.webp", dark: "/art/horror.webp" }}
+              accent={options.accent ?? (settings.adaptiveColors ? derivedAccent ?? game.accent : "#c4b5fd")} />
+          </>,
           launch: <LaunchSettings value={settings.gameLaunch} change={gameLaunch => changeSettings({ ...settings, gameLaunch })}
             preview={playLaunchCue} previewAnimation={previewLaunch} />,
           achievements: canManage && achievementOverview ? <AchievementSettings preferences={achievementOverview.preferences}
             standard={preferenceDefaults?.achievements} /> : undefined,
-          controls: <BasicSettings section="controls" settings={settings} change={changeSettings}>
-            <button className="secondary" onClick={() => void toggleGamepad()}>{tv ? "Перейти на рабочий стол" : "Включить Gamepad Mode"}</button>
-          </BasicSettings>,
           music: canManage && sound ? <Suspense fallback={null}><MusicSettings key={resetRevision} value={sound}
             standard={preferenceDefaults} update={setSound} assigned={musicAssigned} /></Suspense> : undefined,
           integrations: canManage ? <>
             <ArtworkSettings hasKey={hasArtKey} changeKey={setHasArtKey} />
             <SteamSettings />
           </> : undefined,
-          data: canManage ? <section className="settings-panel">
-            <h2>Резервная копия библиотеки</h2>
-            <div className="backup-tools">
-              <button className="secondary" onClick={() => void transfer(false).catch(warn)}>Экспортировать копию</button>
-              <button className="secondary" onClick={() => setConfirm({
-                title: "Восстановить библиотеку?",
-                message: "Импорт копии заменит список игр, коллекции, статистику и настройки.",
-                run: () => transfer(true),
-              })}>Импортировать копию</button>
-            </div>
-          </section> : undefined,
         }} />
       ) : page === "stats" ? (
         <Suspense fallback={<section className="page" role="status">Загружаем статистику…</section>}>

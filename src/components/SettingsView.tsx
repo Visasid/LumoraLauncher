@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import {
-  DatabaseBackup, Gamepad2, Info, KeyRound, Layers3, Monitor, Music2, Palette,
+  Gamepad2, Info, KeyRound, Monitor, Music2, Palette,
   RotateCcw, Search, SlidersHorizontal, Sparkles, Trophy, X,
 } from "lucide-react";
 import { defaults, desktop, windowsStartup } from "../lib/platform";
@@ -13,16 +13,11 @@ import { resetIfChanged, SettingChoice, SettingRange, SettingSelect, SettingSwit
 const categories = [
   ["about", "О Lumora", Info, "обновления stable beta версия"],
   ["general", "Общие", SlidersHorizontal, "автозапуск windows сортировка"],
-  ["interface", "Интерфейс", Monitor, "масштаб виджеты производительность качество"],
   ["appearance", "Оформление", Palette, "дизайн цвет фон обои параллакс"],
-  ["glass", "Стеклянные материалы", Layers3, "liquid clear tinted frosted прозрачность размытие"],
-  ["animation", "Анимации", Sparkles, "заставка обложки движение"],
   ["music", "Музыка и звуки", Music2, "громкость аудио саундтрек плеер"],
   ["launch", "Запуск игр", Gamepad2, "игровой процесс возврат свернуть"],
   ["achievements", "Достижения", Trophy, "награды всплывающие уведомления редкость"],
-  ["controls", "Управление", Gamepad2, "геймпад gamepad mode горячие клавиши клавиатура"],
   ["integrations", "Интеграции", KeyRound, "steamgriddb steam api"],
-  ["data", "Данные и резервные копии", DatabaseBackup, "импорт экспорт восстановление"],
 ] as const;
 
 export type SettingsCategory = (typeof categories)[number][0];
@@ -151,7 +146,7 @@ export function SettingsView({ panels, focusAbout, reset, ref }: {
 
   const available = categories.filter(([id]) => panels[id] != null);
   const results = words.length ? index.filter(entry => words.every(word => entry.haystack.includes(word))).slice(0, 40) : [];
-  const canReset = !["data", "integrations"].includes(activeCategory);
+  const canReset = activeCategory !== "integrations";
   return <section ref={scroll} className="page settings-page" onChangeCapture={event => {
     const target = event.target;
     if (desktop && target instanceof HTMLInputElement && target.type === "checkbox") {
@@ -224,6 +219,12 @@ const profiles: { label: string; settings: Quality; glassQuality?: Settings["gla
   { label: "Максимальный", settings: { glass: true, transitions: true, liveBackgrounds: true, coverMotion: "visible", parallax: 50 }, glassQuality: "advanced" },
 ];
 type BasicSection = "general" | "interface" | "appearance" | "animation" | "controls";
+const aliases = {
+  general: undefined, appearance: undefined,
+  interface: "масштаб виджеты производительность качество",
+  animation: "заставка обложки движение",
+  controls: "геймпад gamepad mode горячие клавиши клавиатура",
+};
 const headlines = {
   general: ["Общие", SlidersHorizontal], interface: ["Интерфейс", Monitor],
   appearance: ["Оформление", Palette], animation: ["Анимации", Sparkles],
@@ -245,7 +246,7 @@ export function BasicSettings({ section, settings, change, replay, children, sta
     (Object.keys(profile.settings) as (keyof Quality)[]).every(key => profile.settings[key] === settings[key]) &&
     (!profile.glassQuality || profile.glassQuality === settings.glassMaterials.quality));
   return <section className="settings-panel">
-    <h2><Icon /> {heading}</h2>
+    <h2 data-setting-search={aliases[section]}><Icon /> {heading}</h2>
     {section === "general" && <>
       {desktop && startWithWindows && <SettingSwitch label="Запускать Lumora при входе в Windows" value={startup === true}
         disabled={startup === undefined || startupBusy} change={startWithWindows}

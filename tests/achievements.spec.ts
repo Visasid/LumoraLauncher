@@ -62,6 +62,10 @@ test.beforeEach(async ({ page }) => {
             tracks: [{ file: "a".repeat(32) + ".wav", title: "Тестовая композиция", start: 0 }],
             failures: [],
           };
+          if (command === "open_steam_api_key_page") {
+            sessionStorage.setItem("openedSteamKeyPage", "yes");
+            return;
+          }
           if (command === "achievement_connection") return {
             config: { enabled: false, account: "" },
             hasKey: false,
@@ -192,4 +196,9 @@ test("achievement settings use shared controls and Steam stays in integrations",
   await page.getByLabel("Аккаунт на этом ПК").selectOption("76561198000000001");
   await expect(page.getByRole("textbox", { name: "SteamID64" })).toHaveValue("76561198000000001");
   await expect(page.getByLabel("Ключ Steam Web API")).toHaveAttribute("type", "password");
+  await page.getByRole("button", { name: "Получить ключ Steam Web API" }).click();
+  expect(await page.evaluate(() => sessionStorage.getItem("openedSteamKeyPage"))).toBe("yes");
+  await page.getByRole("searchbox", { name: "Поиск настроек" }).fill("Данные и резервные копии");
+  await page.getByRole("button", { name: /Данные и резервные копии.*Общие/ }).click();
+  await expect(page.getByRole("button", { name: "Экспортировать копию" })).toBeVisible();
 });

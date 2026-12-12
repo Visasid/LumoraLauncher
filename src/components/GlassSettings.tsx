@@ -92,7 +92,7 @@ export function GlassSettings({ settings, images, accent, change }: {
     ["frosted", "Матовое"], ["clear", "Прозрачное"], ["liquid", "Жидкое"], ["tinted", "Цветное"],
   ] as const;
   return <div className="settings-panel glass-settings">
-    <h2><Layers3 /> Стеклянные материалы</h2>
+    <h2 data-setting-search="liquid clear tinted frosted прозрачность размытие"><Layers3 /> Стеклянные материалы</h2>
     <div className="glass-preview-tools">
       <label htmlFor="glass-preview-background">Фон предпросмотра</label>
       <select id="glass-preview-background" value={background}

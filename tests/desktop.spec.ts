@@ -71,21 +71,18 @@ test("quality presets update only visual settings and persist across reload", as
   await page.goto("/");
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
   await expect(page.locator(".top")).toHaveCSS("backdrop-filter", /blur\([1-9][\d.]*px\) saturate/);
-  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Интерфейс", exact: true }).click();
+  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Оформление", exact: true }).click();
   await page.getByRole("button", { name: "Минимальный", exact: true }).click();
   await expect(page.getByLabel("Живые фоны игр", { exact: true })).not.toBeChecked();
   await expect(page.getByLabel("Стеклянные панели", { exact: true })).not.toBeChecked();
   await expect(page.locator(".top")).toHaveCSS("backdrop-filter", "none");
-  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Анимации", exact: true }).click();
   await expect(page.getByLabel("Звук заставки Lumora", { exact: true })).toBeChecked();
-  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Оформление", exact: true }).click();
   await expect(page.getByRole("slider", { name: "Интенсивность параллакса" })).toHaveValue("0");
   await page.reload();
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
-  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Интерфейс", exact: true }).click();
+  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Оформление", exact: true }).click();
   await expect(page.getByRole("button", { name: "Минимальный" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Максимальный", exact: true }).click();
-  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Оформление", exact: true }).click();
   await expect(page.getByRole("slider", { name: "Интенсивность параллакса" })).toHaveValue("50");
   await expect(page.getByLabel("Живые фоны игр", { exact: true })).toBeChecked();
 });
@@ -158,19 +155,17 @@ test("panorama, appearance preferences and minimum window", async ({
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
-  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Интерфейс", exact: true }).click();
+  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Оформление", exact: true }).click();
   await page.getByLabel("Виджеты на главной", { exact: true }).uncheck();
-  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Анимации", exact: true }).click();
   await page.getByRole("button", { name: "Быстрая", exact: true }).click();
   await page.reload();
   await expect(page.locator(".widget")).toHaveCount(0);
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
-  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Анимации", exact: true }).click();
+  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Оформление", exact: true }).click();
   await expect(page.getByRole("button", { name: "Быстрая" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await page.getByRole("navigation", { name: "Категории настроек" }).getByRole("button", { name: "Интерфейс", exact: true }).click();
   await page.getByLabel("Виджеты на главной", { exact: true }).check();
   await page.getByRole("button", { name: "Главная", exact: true }).click();
   await page.setViewportSize({ width: 960, height: 640 });

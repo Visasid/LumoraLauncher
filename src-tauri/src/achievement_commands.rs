@@ -199,6 +199,11 @@ pub struct Connection {
     local_accounts: Vec<LocalAccount>,
 }
 #[tauri::command]
+pub fn open_steam_api_key_page() -> Result<()> {
+    crate::process::open_browser("https://steamcommunity.com/dev/apikey")
+}
+
+#[tauri::command]
 pub async fn achievement_connection(state: State<'_, AppState>) -> Result<Connection> {
     with_database(state.inner().clone(), |db| {
         Ok(Connection {

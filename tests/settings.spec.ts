@@ -9,6 +9,10 @@ test("settings search, previews and resets work in Desktop and Gamepad Mode", as
   await page.keyboard.press("Control+f");
   const search = page.getByRole("searchbox", { name: "Поиск настроек" });
   await expect(search).toBeFocused();
+  await expect(categories.getByRole("button", { name: /Интерфейс|Стеклянные материалы|Анимации|Управление|Данные и резервные копии/ })).toHaveCount(0);
+  await search.fill("Стеклянные материалы");
+  await page.getByRole("button", { name: /Стеклянные материалы.*Оформление/ }).click();
+  await expect(page.locator("[data-setting-highlight]")).toContainText("Стеклянные материалы");
   await search.fill("интенсивность параллакса");
   await page.getByRole("button", { name: /Интенсивность параллакса/ }).click();
   await expect(categories.getByRole("button", { name: "Оформление" })).toHaveAttribute("aria-current", "page");
@@ -41,7 +45,7 @@ test("settings search, previews and resets work in Desktop and Gamepad Mode", as
   await expect(search).toBeFocused();
   await page.keyboard.press("F10");
 
-  await categories.getByRole("button", { name: "Управление" }).click();
+  await categories.getByRole("button", { name: "Общие" }).click();
   const key = page.getByRole("combobox", { name: "Горячая клавиша Gamepad Mode" });
   await key.selectOption("f9");
   await page.getByRole("button", { name: "Сбросить все настройки" }).click();
@@ -53,6 +57,6 @@ test("settings search, previews and resets work in Desktop and Gamepad Mode", as
   await expect(key).toHaveValue("f10");
   await page.reload();
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
-  await categories.getByRole("button", { name: "Управление" }).click();
+  await categories.getByRole("button", { name: "Общие" }).click();
   await expect(key).toHaveValue("f10");
 });

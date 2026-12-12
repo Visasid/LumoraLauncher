@@ -367,6 +367,7 @@ pub fn run() {
             achievement_commands::achievement_preview,
             achievement_commands::achievement_preferences,
             achievement_commands::achievement_connection,
+            achievement_commands::open_steam_api_key_page,
             achievement_commands::achievement_connect,
             achievement_commands::achievement_change,
             achievement_commands::achievement_candidates,

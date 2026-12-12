@@ -63,6 +63,7 @@ export const achievements = {
   stats: (method: string, period: string) => invoke<Statistics>("achievement_stats", { method, period }),
   preferences: (value: Preferences) => invoke<void>("achievement_preferences", { value }),
   connection: () => invoke<SteamConnection>("achievement_connection"),
+  openKeyPage: () => invoke<void>("open_steam_api_key_page"),
   connect: (change: { type: "check" | "connect"; account: string; key?: string } | { type: "disconnect" }) =>
     invoke<SteamStatus | null>("achievement_connect", { change }),
   candidates: (game: string) => invoke<{ appIds: number[]; source: string }>("achievement_candidates", { game }),

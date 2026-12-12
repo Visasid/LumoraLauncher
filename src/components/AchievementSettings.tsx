@@ -1,4 +1,4 @@
-import { Trophy } from "lucide-react";
+import { ExternalLink, Trophy } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { achievements, rarityLabels } from "../lib/achievements";
 import type { Preferences, SteamConnection } from "../lib/achievements";
@@ -193,6 +193,10 @@ export function SteamSettings() {
       <div className="settings-actions">
         <button className="secondary" disabled={busy} onClick={() => void link("check")}>Проверить</button>
         <button className="secondary" disabled={busy} onClick={() => void link("connect")}>Подключить</button>
+        <button type="button" className="secondary" onClick={() => {
+          setError("");
+          void achievements.openKeyPage().catch(e => setError(String(e)));
+        }}><ExternalLink /> Получить ключ Steam Web API</button>
         {connection?.config.enabled && (
           <button className="secondary" disabled={busy} onClick={() => void link("disconnect")}>Отключить</button>
         )}
