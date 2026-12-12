@@ -3,6 +3,7 @@ import type { CSSProperties, MouseEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpRight,
+  Download,
   FolderHeart,
   Heart,
   LibraryBig,
@@ -41,6 +42,7 @@ interface Props {
   smooth: boolean;
   manage: boolean;
   add: () => void;
+  importGames: () => void;
   editCollection: (c: Collection | null) => void;
   removeCollection: (c: Collection) => void;
   actions: (g: Game, e: MouseEvent) => void;
@@ -65,6 +67,7 @@ export function Browse({
   smooth,
   manage,
   add,
+  importGames,
   editCollection,
   removeCollection,
   actions,
@@ -130,7 +133,7 @@ export function Browse({
           (visibilityMatches &&
             activityMatches &&
             achievementsMatch &&
-            (source === "all" || source === group))) &&
+            (source === "all" || source === group || (source === "steam" && library.steam?.[g.id])))) &&
         (g.title + " " + g.genre + " " + g.subtitle)
           .toLocaleLowerCase()
           .includes(needle)
@@ -200,7 +203,7 @@ export function Browse({
   if (query.trim()) activeFilters.push([query.trim(), () => setQuery("")]);
   if (!collection) {
     if (favoritesOnly) activeFilters.push(["Избранное", () => setFavoritesOnly(false)]);
-    if (source !== "all") activeFilters.push([{ exe: "Локальные EXE", uri: "Магазины", demo: "Демо" }[source] ?? source, () => setSource("all")]);
+    if (source !== "all") activeFilters.push([{ exe: "Локальные EXE", uri: "Магазины", steam: "Steam", demo: "Демо" }[source] ?? source, () => setSource("all")]);
     if (visibility === "hidden") activeFilters.push(["Скрытые игры", () => setVisibility("visible")]);
     if (activity !== "any") activeFilters.push([{ never: "Без запусков", hour: "От 1 часа", month: "Играли за 30 дней" }[activity] ?? activity, () => setActivity("any")]);
     if (achievementFilter !== "any") activeFilters.push([{ with: "С достижениями", without: "Без достижений", zero: "0%", partial: "Частичный прогресс", half: "Более 50%", near: "Более 90%", complete: "Завершены" }[achievementFilter] ?? achievementFilter, () => setAchievementFilter("any")]);
@@ -212,6 +215,9 @@ export function Browse({
       </p>
       <div className="library-title">
         <h1>{collection ? "Коллекции" : "Библиотека"}</h1>
+        {manage && !collection && <button className="secondary" style={{ marginLeft: "auto" }} onClick={importGames}>
+          <Download /> Импорт игр
+        </button>}
         {manage && (
           <button
             className="primary"
@@ -349,6 +355,7 @@ export function Browse({
                   <option value="all">Все</option>
                   <option value="exe">Локальные EXE</option>
                   <option value="uri">Магазины</option>
+                  <option value="steam">Steam</option>
                   <option value="demo">Демо</option>
                 </select>
               </label>

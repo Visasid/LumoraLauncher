@@ -60,6 +60,7 @@ import type { PreferenceDefaults } from "./lib/settings";
 import { AboutLumora, UpdateInstalling, UpdateNotice } from "./components/UpdateView";
 import { updateStartup, useLumoraUpdate } from "./lib/update";
 import { Browse } from "./components/Browse";
+import { SteamImport, SteamImportSettings, useSteamImport } from "./components/SteamImport";
 import { ArtworkStudio } from "./components/ArtworkStudio";
 import { ArtworkSettings } from "./components/ArtworkSettings";
 import { ArtImage } from "./components/ArtImage";
@@ -180,6 +181,7 @@ export function App() {
   const [awards, setAwards] = useState<Award[][]>([]);
   const dismissAward = useCallback(() => setAwards(queue => queue.slice(1)), []);
   const canManage = desktop && !offline && ready;
+  const steamImport = useSteamImport(canManage, setData);
   const slot = useRef<HTMLSpanElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -266,7 +268,7 @@ export function App() {
   }, []);
   const lifecycle = useGameLaunch({
     enabled: canManage, foreground, boot, page, selected: game.id, smooth,
-    obstructed: Boolean(overlay || editor || playtimeGame || collectionEditor || confirm || artId || achievementId || padEdit),
+    obstructed: Boolean(overlay || steamImport.open || editor || playtimeGame || collectionEditor || confirm || artId || achievementId || padEdit),
     preferences: settings.gameLaunch, activityRevision, achievementRevision,
     refresh: refreshActivity, setExternalLaunch, error: setError,
   });
@@ -817,7 +819,7 @@ export function App() {
       }
       if (scene) return;
       if (document.querySelector(".soundtrack-browser[open]")) return;
-      if (editor || playtimeGame || collectionEditor || confirm || artId || achievementId) return;
+      if (steamImport.open || editor || playtimeGame || collectionEditor || confirm || artId || achievementId) return;
       if (boot) {
         if (ready && ["Escape", "Enter", " "].includes(e.key)) {
           e.preventDefault();
@@ -1114,6 +1116,7 @@ export function App() {
           integrations: canManage ? <>
             <ArtworkSettings hasKey={hasArtKey} changeKey={setHasArtKey} />
             <SteamSettings />
+            <SteamImportSettings key={resetRevision} show={steamImport.show} />
           </> : undefined,
         }} />
       ) : page === "stats" ? (
@@ -1154,6 +1157,7 @@ export function App() {
           smooth={smooth}
           manage={canManage}
           add={() => setEditor({ game: blankGame })}
+          importGames={steamImport.show}
           editCollection={(collection) => setCollectionEditor({ collection })}
           removeCollection={(collection) =>
             setConfirm({
@@ -1444,10 +1448,21 @@ export function App() {
           </div>
         </EditorDialog>
       )}
+      {steamImport.open && <SteamImport close={steamImport.close} update={setData} done={count => {
+        steamImport.close();
+        loadAchievements();
+        setFeedback("Импортировано из Steam · " + count);
+      }} />}
+      {!!steamImport.ids.length && !boot && !scene && !error && !feedback && <div className="notice steam-notice">
+        <span>Новые игры Steam · {steamImport.ids.length}</span>
+        <button className="secondary" onClick={steamImport.show}>Просмотреть</button>
+        <button onClick={steamImport.later}>Позже</button>
+        <button onClick={() => void steamImport.ignore().catch(e => setError(String(e)))}>Игнорировать</button>
+      </div>}
       {feedback && !error && !scene && (
         <div className="notice" role="status">
           <Check />
-          <span>{feedback}</span>
+          <span>{feedback}{steamImport.progress && <small style={{ display: "block" }}>{steamImport.progress}</small>}</span>
           <button
             onClick={() => setFeedback("")}
             aria-label="Закрыть сообщение"

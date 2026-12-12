@@ -66,6 +66,7 @@ pub struct Session {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Library {
+    pub steam: BTreeMap<String, crate::imports::Install>,
     pub entries: BTreeMap<String, GameInput>,
     pub collections: Vec<Collection>,
     pub sessions: Vec<Session>,
@@ -381,6 +382,7 @@ impl Database {
             }
         }
         Ok(Library {
+            steam: crate::imports::installed(self)?,
             entries,
             collections,
             sessions,

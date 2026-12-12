@@ -67,7 +67,12 @@ export interface Session {
   status: "active" | "completed" | "interrupted" | "adjusted";
   seen: boolean;
 }
+export interface SteamInstall {
+  app: number; title: string; status: string; library: string; path: string;
+  kind: string; build: string; size: number; tracking: string;
+}
 export interface Library {
+  steam?: Record<string, SteamInstall>;
   entries: Record<string, GameInput>;
   collections: Collection[];
   sessions: Session[];

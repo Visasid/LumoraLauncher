@@ -165,6 +165,21 @@ impl Catalog {
         }
         Ok(payload.data.unwrap_or_default())
     }
+    pub async fn by_app(&self, key: &str, app: u32) -> Result<u32> {
+        let url = self.endpoint(&["games", "steam", &app.to_string()]);
+        let response = self.http.get(url).bearer_auth(key).send().await.map_err(network_error)?;
+        status_check(response.status())?;
+        #[derive(Deserialize)]
+        struct Lookup { success: bool, data: SteamMatch }
+        #[derive(Deserialize)]
+        struct SteamMatch { id: u32 }
+        let bytes = capped(response, MAX_JSON).await?;
+        let result: Lookup = serde_json::from_slice(&bytes).map_err(|_| "Нет данных SteamGridDB.")?;
+        if !result.success || result.data.id == 0 {
+            return Err("Совпадение SteamGridDB не найдено.".into());
+        }
+        Ok(result.data.id)
+    }
     pub async fn search(&self, key: &str, query: &str) -> Result<Vec<Match>> {
         let query = query.trim();
         if query.chars().count() < 2

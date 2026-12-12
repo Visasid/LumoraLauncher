@@ -12,6 +12,7 @@ mod credentials;
 mod db;
 mod game_launch;
 mod glass;
+mod imports;
 mod library;
 mod library_commands;
 mod loudness;
@@ -33,6 +34,7 @@ use tauri::{Emitter, Manager};
 
 #[derive(Clone)]
 struct AppState {
+    import_queue: Arc<tokio::sync::Mutex<()>>,
     database: Arc<Mutex<Option<Database>>>,
     directory: std::path::PathBuf,
     monitor: Arc<Mutex<process::Monitor>>,
@@ -159,6 +161,7 @@ async fn reset_preferences(
             .map_err(library::text_error)?;
         if scope == PreferenceScope::All {
             db.save_settings(&Settings::default())?;
+            db.write_json(imports::PREFS, &imports::Preferences::default())?;
         }
         if reset_achievements {
             db.write_json("achievements", &achievements::Preferences::default())?;
@@ -205,6 +208,7 @@ pub fn run() {
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
             let state = AppState {
+                import_queue: Default::default(),
                 database: Arc::new(Mutex::new(None)),
                 audio: audio_engine::Runtime::new(
                     directory.join("music"),
@@ -333,6 +337,11 @@ pub fn run() {
             soundtrack_library::music_remove,
             soundtrack_library::music_folder,
             soundtrack_library::music_preview,
+            imports::scan_steam,
+            imports::import_artwork,
+            imports::import_steam,
+            imports::import_preferences,
+            imports::ignore_steam,
             library_commands::change_library,
             library_commands::launch_game,
             game_launch::begin_game_launch,

@@ -156,66 +156,82 @@ pub async fn art_recommend(
         .catalog
         .latest(ticket, async {
             let key = secret().await?;
-            let requested_id = id.clone();
-            let mut index = with_database(state.inner().clone(), move |db| {
-                if db.art_match(&requested_id)? != Some(game) {
-                    return Err("Сначала выберите найденную игру.".into());
-                }
-                db.artwork()
-            })
-            .await?;
-            let catalog = &state.catalog;
-            let mut added = 0;
-            let mut failures = vec![];
-            for slot in Slot::ALL {
-                if index.get(&id).is_some_and(|g| g.assets.contains_key(&slot)) {
-                    continue;
-                }
-                let result = async {
-                    let original_error = if let Some(original) =
-                        catalog.preferred_original(&key, game, slot).await
-                    {
-                        match save_selected(state.inner().clone(), id.clone(), original, true).await
-                        {
-                            Ok(index) => return Ok(Some(index)),
-                            Err(error) => Some(error),
-                        }
-                    } else {
-                        None
-                    };
-                    let Some(choice) = catalog.recommended(&key, game, slot).await? else {
-                        return original_error.map_or(Ok(None), Err);
-                    };
-                    save_selected(state.inner().clone(), id.clone(), choice, true)
-                        .await
-                        .map(Some)
-                }
-                .await;
-                match result {
-                    Ok(Some(value)) => {
-                        index = value;
-                        added += 1;
-                    }
-                    Ok(None) => {}
-                    Err(e) => {
-                        let stop = e.contains("частоту")
-                            || e.contains("ключ")
-                            || e.contains("подключиться");
-                        failures.push(e);
-                        if stop {
-                            break;
-                        }
-                    }
-                }
-            }
-            failures.dedup();
-            Ok(Recommendation {
-                index,
-                added,
-                failures,
-            })
+            fill(state.inner().clone(), id, game, key).await
         })
         .await
+}
+
+pub(crate) async fn import_art(state: AppState, id: String, app: u32) -> Result<()> {
+    let key = secret().await?;
+    let game = state.catalog.by_app(&key, app).await?;
+    let target = id.clone();
+    with_database(state.clone(), move |db| match db.art_match(&target)? {
+        Some(existing) if existing != game => Err("Сохранено другое совпадение.".into()),
+        Some(_) => Ok(()),
+        None => db.match_art(&target, game),
+    }).await?;
+    fill(state, id, game, key).await.map(|_| ())
+}
+
+async fn fill(state: AppState, id: String, game: u32, key: String) -> Result<Recommendation> {
+    let requested_id = id.clone();
+    let mut index = with_database(state.clone(), move |db| {
+        if db.art_match(&requested_id)? != Some(game) {
+            return Err("Сначала выберите найденную игру.".into());
+        }
+        db.artwork()
+    })
+    .await?;
+    let catalog = &state.catalog;
+    let mut added = 0;
+    let mut failures = vec![];
+    for slot in Slot::ALL {
+        if index.get(&id).is_some_and(|g| g.assets.contains_key(&slot)) {
+            continue;
+        }
+        let result = async {
+            let original_error = if let Some(original) =
+                catalog.preferred_original(&key, game, slot).await
+            {
+                match save_selected(state.clone(), id.clone(), original, true).await
+                {
+                    Ok(index) => return Ok(Some(index)),
+                    Err(error) => Some(error),
+                }
+            } else {
+                None
+            };
+            let Some(choice) = catalog.recommended(&key, game, slot).await? else {
+                return original_error.map_or(Ok(None), Err);
+            };
+            save_selected(state.clone(), id.clone(), choice, true)
+                .await
+                .map(Some)
+        }
+        .await;
+        match result {
+            Ok(Some(value)) => {
+                index = value;
+                added += 1;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                let stop = e.contains("частоту")
+                    || e.contains("ключ")
+                    || e.contains("подключиться");
+                failures.push(e);
+                if stop {
+                    break;
+                }
+            }
+        }
+    }
+    failures.dedup();
+    Ok(Recommendation {
+        index,
+        added,
+        failures,
+    })
 }
 #[tauri::command]
 pub async fn art_pick_local(

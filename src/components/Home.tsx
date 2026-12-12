@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { statuses } from "./SteamImport";
 import type { MouseEvent } from "react";
 import {
   ArrowUpRight,
@@ -273,7 +274,8 @@ export function Home({
         <div className="meta">
           <span>
             <Monitor />{" "}
-            {playable ? "Добавлена пользователем" : "Демо · запуск недоступен"}
+            {library.steam?.[game.id] ? "Steam · " + statuses[library.steam[game.id].status]
+              : playable ? "Добавлена пользователем" : "Демо · запуск недоступен"}
           </span>
           <span>
             <Play /> {count ? "Запусков: " + count : "Нет запусков"}

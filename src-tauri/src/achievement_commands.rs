@@ -507,7 +507,7 @@ pub enum Trigger {
     Finished,
 }
 
-async fn synchronize(
+pub(crate) async fn synchronize(
     state: AppState,
     app: AppHandle,
     game: String,

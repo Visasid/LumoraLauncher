@@ -9,5 +9,6 @@ import "./styles/update.css";
 import "./styles/statistics.css";
 import "./styles/settings.css";
 import "./styles/visual.css";
+import "./styles/import.css";
 
 createRoot(document.getElementById("root")!).render(<App />);

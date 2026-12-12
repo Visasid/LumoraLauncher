@@ -1,0 +1,50 @@
+.steam-path { overflow-wrap: anywhere; }
+.steam-notice { width: max-content; flex-wrap: wrap; }
+.gamepad-mode .steam-notice { bottom: calc(var(--tv-bottom) + 12px); }
+.steam-import[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(1000px, 94vw);
+  height: min(810px, 92dvh);
+  gap: .75em;
+  padding: clamp(14px, 2vw, 28px);
+}
+.steam-import h2 { margin-bottom: 0; }
+.steam-summary, .steam-import small { color: var(--muted); font-size: .85em; }
+.steam-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .6em 1em; }
+.steam-tools label { display: flex; align-items: center; gap: .55em; font-size: .88em; cursor: pointer; }
+.steam-tools .library-inline-search { align-items: center; }
+.steam-import .steam-tools .library-inline-search input[type="search"] { padding: .4em; background: transparent; border: 0; }
+.app .steam-import .library-inline-search input[type="search"]:focus { outline: none; box-shadow: none; }
+.steam-import .library-inline-search:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.steam-list {
+  flex: 1 0 9em; overflow: auto; overscroll-behavior: contain; padding: .45em;
+  border: 1px solid var(--line); border-radius: 14px; background: #0b0c1a70;
+}
+.steam-row {
+  display: grid; grid-template-columns: 3.2em minmax(0,1fr) auto auto;
+  align-items: center; gap: 1em; padding: .75em;
+  border: 1px solid transparent; border-radius: 10px;
+}
+.steam-row + .steam-row { margin-top: .18em; }
+.steam-row:is(:hover,:focus-within) { background: #ffffff0d; }
+.steam-row[data-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.animated .steam-row { transition: background-color 160ms ease, border-color 160ms ease; }
+.steam-row > :is(img,svg) {
+  width: 3.2em; height: 3.2em; object-fit: cover; border-radius: 10px;
+  background: #28263e; color: var(--accent);
+}
+.steam-row > svg { padding: .8em; }
+.steam-row small, .steam-row strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.steam-row select { max-width: 17em; }
+.steam-row .steam-link { white-space: normal; overflow-wrap: anywhere; color: var(--accent); }
+.steam-row > span { font-size: .88em; font-variant-numeric: tabular-nums; }
+.steam-footer .primary { margin-left: auto; }
+.gamepad-mode .steam-tools { font-size: .88em; }
+@media (max-height: 720px) {
+  .steam-import[open] { gap: .52em; padding-block: 14px; }
+  .steam-row { padding-block: .45em; }
+}
