@@ -44,3 +44,11 @@ assert.equal(variant(clock,new Date(2026,1,1,3).getTime(),0),clock);
 assert.equal(variant(clock,new Date(2026,1,1,9).getTime(),0).preset,"winter");
 const random={...profile,rules:{...initial.rules,mode:"shuffle",variants:["space","ocean"]}};
 assert.equal(variant(random,0,.86).preset,variant(random,500000,.86).preset);
+import { importTheme } from "../src/atmosphere/themes.ts";
+const file={version:1,name:"Зимний вечер",profile};
+assert.deepEqual(importTheme(JSON.stringify(file)),file);
+for (const bad of [{...file,name:"C:/data"},{...file,version:2},{...file,code:"x"},
+  {...file,profile:{...profile,ui:{url:"x"}}},{...file,profile:{...profile,layers:[{kind:"shader"}]}}])
+  assert.throws(()=>importTheme(JSON.stringify(bad)));
+assert.throws(()=>importTheme("{"));
+assert.throws(()=>importTheme(" ".repeat(32769)));

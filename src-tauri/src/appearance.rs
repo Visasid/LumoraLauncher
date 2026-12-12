@@ -283,15 +283,70 @@ pub async fn atmosphere_save(
     id: String,
     profile: Option<serde_json::Value>,
 ) -> Result<()> {
-    if profile.as_ref().is_some_and(|v| v["version"] != 1 || v.to_string().len() > 32768) {
+    if profile
+        .as_ref()
+        .is_some_and(|v| v["version"] != 1 || v.to_string().len() > 32768)
+    {
         return Err("Проверьте версию и размер профиля.".into());
     }
     with_database(state.inner().clone(), move |db| {
         db.write_appearance(&id, |game| {
             game.atmosphere = profile;
             Ok(())
-        }).map(|_| ())
-    }).await
+        })
+        .map(|_| ())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn atmosphere_library(
+    state: State<'_, AppState>,
+    themes: Option<Vec<serde_json::Value>>,
+) -> Result<Vec<serde_json::Value>> {
+    const KEY: &str = "atmosphere_presets";
+    with_database(state.inner().clone(), move |db| {
+        if let Some(items) = themes {
+            if items.len() > 50
+                || items
+                    .iter()
+                    .any(|v| v["version"] != 1 || v.to_string().len() > 32768)
+            {
+                return Err("Проверьте размер и версию стилей.".into());
+            }
+            db.write_json(KEY, &items)?;
+            Ok(items)
+        } else {
+            Ok(db.read_json(KEY)?.unwrap_or_default())
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn atmosphere_export(app: AppHandle, content: String) -> Result<bool> {
+    if content.len() > 32768 {
+        return Err("Слишком большой профиль.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(path) = app
+            .dialog()
+            .file()
+            .add_filter("Атмосфера Lumora", &["lumoratheme"])
+            .set_file_name("Atmosphere.lumoratheme")
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let path = path.into_path().map_err(text_error)?;
+        if !crate::library::extension(&path, "lumoratheme") {
+            return Err("Выберите файл .lumoratheme.".into());
+        }
+        fs::write(path, content).map_err(text_error)?;
+        Ok(true)
+    })
+    .await
+    .map_err(text_error)?
 }
 
 #[tauri::command]

@@ -41,3 +41,7 @@
 .air-advanced p { font-size:.88em; color:var(--muted); margin:.55em 0; }
 .air-advanced .setting-control { flex-shrink:0; }
 .air-editor .setting-value { min-width:3.2em; text-align:right; font-variant-numeric:tabular-nums; }
+.air-themes p { margin:1em 0; color:var(--muted); font-size:.93em; }
+.air-themes fieldset { border:0; min-width:0; }
+.air-themes :is(select,input:not([hidden])) { width:100%; margin-bottom:.55em; }
+.air-themes [role=status] { color:var(--accent); }

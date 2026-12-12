@@ -311,6 +311,8 @@ pub fn run() {
             reset_preferences,
             appearance::appearance_save,
             appearance::atmosphere_save,
+            appearance::atmosphere_library,
+            appearance::atmosphere_export,
             appearance::appearance_palette,
             appearance::appearance_video,
             audio::audio_config,
