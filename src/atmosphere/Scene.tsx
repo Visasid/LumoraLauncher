@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { controls, resolve, stored } from "./model";
+import { controls, initial, resolve, stored } from "./model";
+import { useVariant } from "./Dynamic";
 import type { Scene } from "./model";
 import type { Settings } from "../lib/platform";
 import { glassProperties } from "../lib/glass";
@@ -18,9 +19,13 @@ export function useScene(id:string, value:unknown, settings:Settings, smooth:boo
     return ()=>window.clearTimeout(timer);
   },[target,preview,smooth]);
   const active = target && (preview || !smooth || settled===target);
-  return useMemo(() => active ? resolve(stored(value),controls(settings.atmosphere),
+  const global=useMemo(()=>controls(settings.atmosphere),[settings.atmosphere]);
+  const base=useMemo(()=>value?stored(value):initial,[value]);
+  const profile=useVariant(active?id:"",base,global.enabled && global.dynamic && !!global.quality && !!global.intensity && !!base.intensity,
+    foreground && smooth && !minimal);
+  return useMemo(() => active && base.intensity ? resolve(profile,global,
     { smooth, foreground, running, minimal }) : null,
-    [active,value,settings.atmosphere,smooth,foreground,running,minimal]);
+    [active,base.intensity,profile,global,smooth,foreground,running,minimal]);
 }
 
 export function styling(scene: Scene|null, settings: Settings, accent:string, light?: GlassLight) {
@@ -85,7 +90,7 @@ export function Atmosphere({scene}:{scene:Scene}){
   const a=scene.global.post ? scene.power/100 : 0;
   const change=scene.profile.transition;
   const animate=scene.moving && scene.global.transitions && change.kind!=="standard";
-  return <div className="air" aria-hidden="true" data-moving={scene.moving}>
+  return <div className="air" key={scene.profile.preset} aria-hidden="true" data-moving={scene.moving}>
     {!!a && <>
       <Optics scene={scene}/>
       <div style={{background:p.tint,opacity:p.tone*a*.48}}/>

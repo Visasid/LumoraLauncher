@@ -38,3 +38,9 @@ assert.throws(()=>parseProfile({...profile,layers:Object.keys(effects).slice(0,7
 const full={...profile,layers:Object.keys(effects).slice(0,6).map(k=>layer(k))};
 assert.equal(resolve(full,defaults,policy).layers.length,4);
 assert.equal(resolve(full,{...defaults,quality:4},policy).layers.length,6);
+import {variant} from "../src/atmosphere/rules.ts";
+const clock={...profile,rules:{...initial.rules,mode:"clock",start:22,end:6,variants:["winter"]}};
+assert.equal(variant(clock,new Date(2026,1,1,3).getTime(),0),clock);
+assert.equal(variant(clock,new Date(2026,1,1,9).getTime(),0).preset,"winter");
+const random={...profile,rules:{...initial.rules,mode:"shuffle",variants:["space","ocean"]}};
+assert.equal(variant(random,0,.86).preset,variant(random,500000,.86).preset);

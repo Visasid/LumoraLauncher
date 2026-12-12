@@ -2,6 +2,7 @@ import { bounds, effects, isLight, layer, transitions } from "./model";
 import type { Kind, Profile, Controls } from "./model";
 import { SettingField, SettingRange, SettingSelect, SettingSwitch } from "../components/SettingControls";
 import { preset } from "./presets";
+import { Dynamic } from "./Dynamic";
 
 interface Props { draft:Profile; edit:(v:Profile)=>void; global:Controls }
 type Group = Record<string,string|number>;
@@ -81,5 +82,6 @@ export function Advanced({draft,edit,global}:Props){
         {transition.range("duration","Длительность"," мс")}{transition.range("amount","Интенсивность перехода")}
       </>}
     </details>
+    <Dynamic draft={draft} edit={edit}/>
   </div>;
 }
