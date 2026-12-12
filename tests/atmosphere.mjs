@@ -12,3 +12,13 @@ assert.equal(resolve(profile,defaults,{...policy,running:true}),null);
 assert.equal(resolve(profile,defaults,{...policy,minimal:true}).fps,0);
 assert.equal(resolve(profile,{...defaults,weather:false},policy).layers.length,1);
 assert.equal(resolve(profile,defaults,{...policy,foreground:false}).fps,0);
+import { effects } from "../src/atmosphere/model.ts";
+import { paint } from "../src/atmosphere/paint.ts";
+let draws=0;
+const brush = new Proxy({canvas:{width:960,height:640}}, {get(o,k){
+  return o[k] ?? ((...values)=>{draws++;assert.ok(values.every(v=>typeof v!=="number"||Number.isFinite(v)));return {addColorStop(){}}});
+}});
+for(const kind of Object.keys(effects)){
+  const scene=resolve({...profile,layers:[layer(kind)]},defaults,policy);
+  const before=draws; paint(brush,scene,13);assert.ok(draws>before+3);
+}
