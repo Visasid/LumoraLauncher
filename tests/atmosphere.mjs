@@ -22,3 +22,6 @@ for(const kind of Object.keys(effects)){
   const scene=resolve({...profile,layers:[layer(kind)]},defaults,policy);
   const before=draws; paint(brush,scene,13);assert.ok(draws>before+3);
 }
+assert.throws(()=>parseProfile({...profile,post:{brightness:1}}));
+assert.throws(()=>parseProfile({...profile,ui:{accent:"url(https://example.org)"}}));
+assert.equal(resolve(profile,{...defaults,intensity:0},policy), null);

@@ -60,6 +60,7 @@ import type { PreferenceDefaults } from "./lib/settings";
 import { AboutLumora, UpdateInstalling, UpdateNotice } from "./components/UpdateView";
 import { updateStartup, useLumoraUpdate } from "./lib/update";
 import { Browse } from "./components/Browse";
+import { attributes, styling, useScene } from "./atmosphere/Scene";
 import { SteamImport, SteamImportSettings, useSteamImport } from "./components/SteamImport";
 import { ArtworkStudio } from "./components/ArtworkStudio";
 import { ArtworkSettings } from "./components/ArtworkSettings";
@@ -348,6 +349,8 @@ export function App() {
   const glassLight = useGlassLight(root, hero, settings.glass && glassForeground && showHero && (glass.contrast || glass.brightDimming),
     options.backgroundX ?? undefined, options.backgroundY ?? undefined, options.zoom ?? undefined);
   const glassStyle = glassProperties(glass, glassLight);
+  const atmosphere = useScene(showHero && !artId && !boot ? game.id : "", appearance?.atmosphere,
+    settings, smooth, foreground, runningGame || !!scene || lifecycle.waiting);
   useGlassPointer(root, settings.glass && glassForeground && smooth && glass.pointer && glass.quality !== "lite");
   const derivedAccent = usePalette(game.id, paletteKey(media),
     canManage && foreground && (showHero || page === "settings") && settings.adaptiveColors && !options.accent);
@@ -897,9 +900,11 @@ export function App() {
           "--scale": settings.uiScale / 100,
           "--launch-time": launchMillis[sceneMode] + "ms",
           ...glassStyle,
+          ...styling(atmosphere, settings, accent, glassLight),
         } as CSSProperties
       }
       data-launch-scene={scene}
+      {...attributes(atmosphere)}
       data-pad-screen={page}
       data-launch-shared={sharedLogo}
       data-launch-mode={sceneMode}
@@ -930,6 +935,7 @@ export function App() {
         {settings.visual.background === "custom" && wallpaper && <img src={wallpaper} alt="" />}
       </div>}
       <GameBackdrop
+        scene={atmosphere}
         hero={scene && sceneGame ? artUrl(sceneMedia?.hero?.file) ?? sceneGame.hero : hero}
         fallback={scene && sceneGame ? sceneGame.hero : game.hero}
         animation={artUrl(media?.hero?.animation)}

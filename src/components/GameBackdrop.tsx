@@ -2,8 +2,11 @@ import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import { AnimatePresence, motion, useSpring } from "motion/react";
 import type { Appearance } from "../lib/appearance";
+import { Atmosphere, grading } from "../atmosphere/Scene";
+import type { Scene } from "../atmosphere/model";
 
 interface Props {
+  scene?: Scene | null;
   hero: string;
   fallback: string;
   animation?: string;
@@ -17,7 +20,7 @@ interface Props {
   options: Appearance;
 }
 
-export function GameBackdrop({ hero, fallback, animation, video, active, smooth, foreground, live, parallax, parallaxDistance = 16, options }: Props) {
+export function GameBackdrop({ hero, fallback, animation, video, active, smooth, foreground, live, parallax, parallaxDistance = 16, options, scene = null }: Props) {
   const x = useSpring(0, { stiffness: 80, damping: 21 });
   const y = useSpring(0, { stiffness: 80, damping: 21 });
   const [failed, setFailed] = useState("");
@@ -61,6 +64,7 @@ export function GameBackdrop({ hero, fallback, animation, video, active, smooth,
   return <div className="backdrop" aria-hidden="true">
     <motion.div className="backdrop-position" style={{ x, y }}>
       <div className="backdrop-media" style={{
+        filter: grading(scene),
         transform: `scale(${(options.zoom ?? 100) / 100 + (parallax > 0 ? 0.05 : 0)})`,
         "--hero-position": `${options.backgroundX ?? 65}% ${options.backgroundY ?? 46}%`,
       } as CSSProperties}>
@@ -79,6 +83,7 @@ export function GameBackdrop({ hero, fallback, animation, video, active, smooth,
           onLoad={event => event.currentTarget.classList.add("live-backdrop-visible")}
           onError={() => setFailedAnimation(play)} />)}
       </div>
+      {scene && <Atmosphere scene={scene} />}
     </motion.div>
     {active && <div className="backdrop-shade" style={{ opacity: (options.darkness ?? 0) / 100 }} />}
   </div>;
