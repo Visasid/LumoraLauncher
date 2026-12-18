@@ -322,7 +322,7 @@ kbd {
 .tile,
 .tile-slot {
   display: block;
-  flex: 0 0 clamp(94px, calc((100% - 7 * var(--slot-gap)) / 8), 292px);
+  flex: none;
   min-width: 0;
   position: relative;
   overflow: hidden;

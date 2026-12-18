@@ -10,6 +10,7 @@ export interface CardDisplay {
 
 export interface VisualPreferences {
   carousel: "wide" | "poster" | "icon";
+  carouselScale: number;
   background: "animated" | "static" | "solid" | "custom";
   headings: "classic" | "manrope" | "golos";
   library: CardDisplay;
@@ -21,6 +22,7 @@ const library: CardDisplay = {
 };
 export const visualDefaults: VisualPreferences = {
   carousel: "wide",
+  carouselScale: 100,
   background: "animated", headings: "classic", library, home: { ...library, genre: false, progress: false },
 };
 

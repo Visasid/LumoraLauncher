@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
-import { ImagePlus } from "lucide-react";
+import { Check, ChevronDown, GalleryHorizontal, ImagePlus, Library, Rocket, Swords, Zap } from "lucide-react";
 import type { CardDisplay, VisualPreferences } from "../lib/visual";
 import { saveWallpaper, visualDefaults } from "../lib/visual";
-import { resetIfChanged, SettingSelect, SettingSwitch } from "./SettingControls";
+import { resetIfChanged, SettingRange, SettingSelect, SettingSwitch } from "./SettingControls";
 
 const backgrounds = [["animated", "Анимированный Lumora"], ["static", "Статичный Lumora"],
   ["solid", "Однотонный"], ["custom", "Пользовательское изображение"]] as const;
@@ -49,19 +49,35 @@ export function VisualSettings({ value, change, image, setImage }: {
     <h3>Типографика</h3>
     <SettingSelect label="Шрифт заголовков разделов" options={fonts} {...field("headings")} />
     <div className="font-previews" aria-label="Сравнение шрифтов">
-      {fonts.map(([key, title]) => <figure key={key} data-heading-font={key}>
-        <figcaption>{title}</figcaption><strong>Библиотека игр</strong>
-      </figure>)}
+      {fonts.map(([key, title]) => <button type="button" key={key} data-heading-font={key}
+        aria-pressed={value.headings===key} onClick={()=>field("headings").change(key)}>
+        <span>{title}{value.headings===key && <Check/>}</span><strong>Библиотека игр</strong>
+      </button>)}
     </div>
+    <h3>Отображение игр</h3>
     {(["library", "home"] as const).map(section => {
       const card = value[section];
       function set<K extends keyof CardDisplay>(key: K, next: CardDisplay[K]) {
         change({ ...value, [section]: { ...card, [key]: next } });
       }
-      return <details className="game-appearance-settings" key={section}>
-        <summary>{section === "library" ? "Карточки библиотеки" : "Карусель на главной"}</summary>
+      const home = section === "home";
+      const format = home ? value.carousel : "poster";
+      return <details className="card-settings" key={section}>
+        <summary>
+          {home ? <GalleryHorizontal/> : <Library/>}
+          <span><strong>{home ? "Карусель на главной" : "Карточки библиотеки"}</strong>
+            <small>{home ? "Вид и размер карточек · "+value.carouselScale+"%" : "Названия, жанры и прогресс игр"}</small>
+          </span>
+          <span aria-hidden="true" className="card-samples" data-format={format}
+            style={{"--sample-scale":home ? value.carouselScale/100 : 1} as React.CSSProperties}>
+            {format==="icon" ? <><Swords/><Zap/><Rocket/></> :
+              ["rpg","cyber","space"].map(name=><img key={name} alt="" src={"/art/"+name+"-cover.webp"}/>)}
+          </span>
+          <ChevronDown/>
+        </summary>
         {section === "home" && <SettingSelect label="Вид игр на главной" {...field("carousel")}
           options={[["wide", "Горизонтальные баннеры"], ["poster", "Вертикальные баннеры"], ["icon", "Квадратные иконки"]]} />}
+        {home && <SettingRange label="Размер карточек на главной" min={75} max={140} step={5} {...field("carouselScale")} />}
         <SettingSelect label="Названия игр" options={titles} value={card.titles} change={next => set("titles", next)}
           reset={resetIfChanged(card.titles, visualDefaults[section].titles, next => set("titles", next))} />
         {details.map(([key, label]) => <SettingSwitch key={key} label={label} value={card[key]} change={next => set(key, next)}

@@ -43,6 +43,7 @@ export interface HomeProps {
   library: Library;
   display: CardDisplay;
   carousel: Settings["visual"]["carousel"];
+  carouselScale: number;
   artwork: ArtworkIndex;
   coverMotion: Settings["coverMotion"];
   game: Game;
@@ -70,6 +71,7 @@ export function Home({
   library,
   display,
   carousel,
+  carouselScale,
   artwork,
   coverMotion,
   game,
@@ -132,7 +134,7 @@ export function Home({
       inline: "nearest",
       behavior: smooth ? "smooth" : "instant",
     });
-  }, [game.id, index, smooth, carousel, gamepad]);
+  }, [game.id, index, smooth, carousel, carouselScale, gamepad]);
   useEffect(() => {
     const node = strip.current;
     function wheel(e: WheelEvent) {
@@ -160,7 +162,8 @@ export function Home({
         >
           <ChevronLeft />
         </button>
-        <div className="strip" ref={strip} data-carousel={carousel}>
+        <div className="strip" ref={strip} data-carousel={carousel}
+          style={{ "--tile-scale": carouselScale / 100 } as React.CSSProperties}>
           {games.map((g) => {
             const art = artwork[g.id]?.assets;
             const cover = carousel === "poster" ? art?.grid ?? art?.wide : art?.wide ?? art?.grid;

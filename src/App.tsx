@@ -1037,6 +1037,7 @@ export function App() {
             library={data.library}
             display={settings.visual.home}
             carousel={settings.visual.carousel}
+            carouselScale={settings.visual.carouselScale}
             artwork={data.artwork}
             coverMotion={coverMotion}
             appearance={options}

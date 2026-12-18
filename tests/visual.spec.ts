@@ -84,20 +84,28 @@ test("compact home formats and collection icons share the correct artwork", asyn
   const nav = (name:string)=>page.getByRole("navigation",{name:"Разделы",exact:true}).getByRole("button",{name,exact:true}).click();
   const tile = page.locator(".tile").first();
   await expect(tile).toHaveCSS("aspect-ratio","92 / 43");
-  for(const format of ["poster","icon"]){
+  const original = (await tile.boundingBox())!.width;
+  for(const format of ["wide","poster","icon"]){
     await nav("Настройки");
     await page.getByRole("navigation",{name:"Категории настроек"}).getByText("Оформление",{exact:true}).click();
     await page.getByText("Карусель на главной",{exact:true}).click();
+    const scale = page.getByRole("slider",{name:"Размер карточек на главной"});
+    if(format==="wide") {
+      await expect(scale).toHaveValue("100");
+      await scale.press("End");
+    }
     await page.getByLabel("Вид игр на главной",{exact:true}).selectOption(format);
+    await expect(scale).toHaveValue("140");
     await nav("Главная");
-    await expect(tile.locator("img").first()).toHaveAttribute("src",format==="icon"?"/brand/symbol.svg":"/art/space-cover.webp");
+    if(format==="wide")expect((await tile.boundingBox())!.width).toBeCloseTo(original*1.4,1);
+    await expect(tile.locator("img").first()).toHaveAttribute("src",format==="icon"?"/brand/symbol.svg":format==="wide"?"/art/rpg-cover.webp":"/art/space-cover.webp");
     for(const mode of ["desktop","gamepad"]){
       if(mode==="gamepad"){
         await page.keyboard.press("F10");
         await expect(page.locator(".gamepad-mode")).toBeVisible();
       }
       const box = (await tile.boundingBox())!;
-      expect(box.width/box.height).toBeCloseTo(format==="icon"?1:2/3,2);
+      expect(box.width/box.height).toBeCloseTo(format==="icon"?1:format==="wide"?92/43:2/3,2);
       expect((await page.locator(".tile-slot").first().boundingBox())?.width).toBe(box.width);
     }
     await page.keyboard.press("F10");

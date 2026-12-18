@@ -131,6 +131,8 @@ enum Carousel {
 #[serde(default, deny_unknown_fields)]
 pub struct VisualPreferences {
     carousel: Carousel,
+    #[serde(rename = "carouselScale")]
+    carousel_scale: u8,
     background: AmbientBackground,
     headings: HeadingFont,
     library: CardDisplay,
@@ -141,6 +143,7 @@ impl Default for VisualPreferences {
     fn default() -> Self {
         Self {
             carousel: Default::default(),
+            carousel_scale: 100,
             background: Default::default(),
             headings: Default::default(),
             library: Default::default(),
@@ -227,6 +230,9 @@ impl Default for Settings {
 
 impl Settings {
     pub fn validate(&self) -> Result<()> {
+        if !(75..=140).contains(&self.visual.carousel_scale) {
+            return Err("Размер карточек должен быть от 75 до 140%.".into());
+        }
         if !(85..=115).contains(&self.ui_scale) {
             return Err("Масштаб интерфейса должен быть от 85 до 115 %.".into());
         }
@@ -472,6 +478,7 @@ mod tests {
             ui_scale: 110,
             visual: VisualPreferences {
                 carousel: Carousel::Icon,
+                carousel_scale: 125,
                 ..Default::default()
             },
             ..Settings::default()
